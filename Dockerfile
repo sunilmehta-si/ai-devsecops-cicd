@@ -1,6 +1,6 @@
 # Minimal, non-root image for the sample gateway. The app uses only the standard library.
 # Pinned by digest, so a build is the same image until the pin is bumped (Dependabot follows the digest).
-FROM python:3.15.1-slim@sha256:533b0b2f9b5d46fd097091cf826f27902f1d6c3bca714b6dc74551356aa97a51
+FROM python:3.16.0a1-slim@sha256:df293ba3b89f458e1aad6051b62ff1c4fad7b3b52b8147ae9cc4b667f9cf2741
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
