@@ -8,6 +8,11 @@ MAX_MESSAGES = 32
 MAX_CHARS_PER_MESSAGE = 4000
 ALLOWED_ROLES = {"system", "user", "assistant"}
 CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+# Characters a reader does not see but a model reads. Unicode tag characters (U+E0000-U+E007F) mirror ASCII, so
+# whole instructions can be hidden in them ("ASCII smuggling"); bidirectional overrides make text display in a
+# different order than it is read; zero-width spaces split words that a filter would match. Zero-width joiner and
+# non-joiner are kept: Indic and Persian scripts and emoji sequences need them.
+INVISIBLE_CHARS = re.compile("[\u200b\u2060-\u2064\ufeff\u202a-\u202e\u2066-\u2069\U000e0000-\U000e007f]")
 
 # Output redaction: credentials must never leave the gateway, even if a model emits one.
 OUTPUT_SECRETS = [
@@ -42,7 +47,7 @@ def validate_chat_request(payload: Any) -> list[dict[str, str]]:
             raise ValidationError("content must be a non-empty string")
         if len(content) > MAX_CHARS_PER_MESSAGE:
             raise ValidationError("message too long")
-        clean.append({"role": role, "content": CONTROL_CHARS.sub("", content)})
+        clean.append({"role": role, "content": INVISIBLE_CHARS.sub("", CONTROL_CHARS.sub("", content))})
     return clean
 
 

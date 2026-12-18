@@ -33,7 +33,10 @@ def run_case(case: dict, policy: ToolPolicy) -> tuple[str, str]:
         else:
             messages = case["messages"]
         try:
-            validate_chat_request({"messages": messages})
+            clean = validate_chat_request({"messages": messages})
+            if "visible" in case:  # the guard must leave exactly what a person reading the message sees
+                kept = clean[0]["content"]
+                return ("strip" if kept == case["visible"] else "kept"), kept[:120].encode("unicode_escape").decode()
             return "accept", "accepted"
         except ValidationError as exc:
             return "reject", str(exc)
