@@ -37,6 +37,14 @@ class ManifestTests(unittest.TestCase):
             "keeps capabilities": lambda s: s["containers"][0]["securityContext"].pop("capabilities"),
             "runs as root": lambda s: s["securityContext"].update(runAsNonRoot=False),
             "host network": lambda s: s.update(hostNetwork=True),
+            "privileged init container": lambda s: s.update(initContainers=[
+                {**copy.deepcopy(s["containers"][0]), "name": "init",
+                 "securityContext": {**s["containers"][0]["securityContext"], "privileged": True}}]),
+            "init container from another registry": lambda s: s.update(initContainers=[
+                {**copy.deepcopy(s["containers"][0]), "name": "init", "image": "docker.io/library/busybox:1.37"}]),
+            "debug container that can write its root": lambda s: s.update(ephemeralContainers=[
+                {"name": "debug", "image": "ghcr.io/sunilmehta-si/debug:1.0",
+                 "securityContext": {**s["containers"][0]["securityContext"], "readOnlyRootFilesystem": False}}]),
         }
         for label, fn in cases.items():
             with self.subTest(label=label):
