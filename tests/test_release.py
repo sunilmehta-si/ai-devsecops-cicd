@@ -23,6 +23,17 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("apps.__version__", workflow)
         self.assertIn("tags: ${{ steps.tags.outputs.list }}", workflow)
 
+    def test_a_release_tag_does_not_move_the_commit_tag_main_signed(self):
+        workflow = (ROOT / ".github/workflows/build-sign.yml").read_text()
+        step = workflow.split("- name: Image tags", 1)[1].split("\n      - ", 1)[0]
+        on_tag, on_branch = step.split("else", 1)
+        self.assertNotIn("GITHUB_SHA", on_tag)
+        self.assertIn('echo "${IMAGE}:${GITHUB_SHA}"', on_branch)
+        # without the SHA tag, the scan and the SBOM read the pushed image by its digest
+        self.assertIn('echo "ref=${IMAGE}@${DIGEST}"', workflow)
+        self.assertEqual(workflow.count("${{ steps.ref.outputs.ref }}"), 2)
+        self.assertNotIn("${{ env.IMAGE }}:${{ github.sha }}", workflow)
+
     def test_the_version_is_semantic(self):
         self.assertRegex(apps.__version__, r"^\d+\.\d+\.\d+$")
 

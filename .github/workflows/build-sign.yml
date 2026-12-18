@@ -34,17 +34,20 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Image tags
         id: tags
-        # Every image is tagged with its commit. A release tag vX.Y.Z also tags it X.Y.Z, the tag deploy/base runs,
-        # and must match apps.__version__, so the manifest never names an image that was not published.
+        # A commit on main is tagged with its SHA. A release tag vX.Y.Z is tagged X.Y.Z only, the tag deploy/base runs,
+        # and must match apps.__version__, so the manifest never names an image that was not published. It does not
+        # take the SHA tag too: the tag points at a commit main has already built and signed, and a rebuild would
+        # move that tag to a new image, unsigned until this run signs it (v0.3.0 left it unsigned).
         run: |
           {
             echo "list<<EOF"
-            echo "${IMAGE}:${GITHUB_SHA}"
             if [ "$GITHUB_REF_TYPE" = tag ]; then
               version="${GITHUB_REF_NAME#v}"
               [ "$version" = "$(python3 -c 'import apps; print(apps.__version__)')" ] \
                 || { echo "::error::tag $GITHUB_REF_NAME does not match apps.__version__"; exit 1; }
               echo "${IMAGE}:${version}"
+            else
+              echo "${IMAGE}:${GITHUB_SHA}"
             fi
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
@@ -60,17 +63,25 @@ jobs:
           # requests can't import. Attest provenance only when pushing; PRs build a plain image to scan.
           provenance: ${{ github.event_name != 'pull_request' && 'mode=max' || 'false' }}
           sbom: false
+      - name: Image to scan
+        id: ref
+        # The pushed image by its digest, the one that is signed; on pull requests the local image.
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then echo "ref=${IMAGE}:${GITHUB_SHA}"; else echo "ref=${IMAGE}@${DIGEST}"; fi >> "$GITHUB_OUTPUT"
       - name: Scan image (blocks on HIGH or CRITICAL)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: ${{ env.IMAGE }}:${{ github.sha }}
+          image-ref: ${{ steps.ref.outputs.ref }}
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
       - name: Generate SBOM
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
-          image: ${{ env.IMAGE }}:${{ github.sha }}
+          image: ${{ steps.ref.outputs.ref }}
           format: spdx-json
           output-file: sbom.spdx.json
           upload-artifact: true
