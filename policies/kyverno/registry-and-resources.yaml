@@ -1,5 +1,9 @@
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+# Pods in the ai-gateway namespace run images from this project's registry, by a version tag or a digest, with CPU and
+# memory requests and limits. An image without a tag means :latest, so it is refused like :latest. Init and ephemeral
+# containers are held to the same registry, since they run code too; ephemeral containers cannot set resources.
+# A ValidatingPolicy (CEL): Kyverno 1.20 refuses and no longer runs the kyverno.io/v1 ClusterPolicy this replaced.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
 metadata:
   name: registry-and-resources
   annotations:
@@ -7,45 +11,34 @@ metadata:
     policies.kyverno.io/category: Best Practices
     policies.kyverno.io/severity: medium
 spec:
-  validationFailureAction: Enforce
-  background: true
-  rules:
-    - name: trusted-registry-only
-      match:
-        any:
-          - resources:
-              kinds: [Pod]
-      validate:
-        message: "Images must come from ghcr.io/sunilmehta-si/."
-        pattern:
-          spec:
-            containers:
-              - image: "ghcr.io/sunilmehta-si/*"
-    - name: no-latest-tag
-      match:
-        any:
-          - resources:
-              kinds: [Pod]
-      validate:
-        message: "The :latest tag is not allowed; deploy an immutable tag or digest."
-        pattern:
-          spec:
-            containers:
-              - image: "!*:latest"
-    - name: require-limits
-      match:
-        any:
-          - resources:
-              kinds: [Pod]
-      validate:
-        message: "CPU and memory requests and limits are required."
-        pattern:
-          spec:
-            containers:
-              - resources:
-                  requests:
-                    cpu: "?*"
-                    memory: "?*"
-                  limits:
-                    cpu: "?*"
-                    memory: "?*"
+  validationActions: [Deny]
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: ai-gateway
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+  variables:
+    - name: workloads
+      expression: >-
+        object.spec.containers + (has(object.spec.initContainers) ? object.spec.initContainers : [])
+    - name: images
+      expression: >-
+        variables.workloads.map(c, c.image) +
+        (has(object.spec.ephemeralContainers) ? object.spec.ephemeralContainers.map(c, c.image) : [])
+  validations:
+    - expression: "variables.images.all(i, i.startsWith('ghcr.io/sunilmehta-si/'))"
+      message: "Images must come from ghcr.io/sunilmehta-si/."
+    - expression: >-
+        variables.images.all(i, i.contains('@sha256:') ||
+          (i.split('/')[i.split('/').size() - 1].contains(':') && !i.endsWith(':latest')))
+      message: "Use a version tag or a digest: :latest and images without a tag are not allowed."
+    - expression: >-
+        variables.workloads.all(c, has(c.resources) &&
+          has(c.resources.requests) && 'cpu' in c.resources.requests && 'memory' in c.resources.requests &&
+          has(c.resources.limits) && 'cpu' in c.resources.limits && 'memory' in c.resources.limits)
+      message: "CPU and memory requests and limits are required."
