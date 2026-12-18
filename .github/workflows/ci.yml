@@ -14,6 +14,10 @@ concurrency:
 
 jobs:
   test:
+    # 3.10 is the oldest Python the README promises; 3.15 is the one the image runs.
+    strategy:
+      matrix:
+        python: ["3.10", "3.15"]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -23,7 +27,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.15"
+          python-version: ${{ matrix.python }}
       - run: pip install --require-hashes -r .github/requirements/ci.txt
       - name: Unit tests
         run: make test
