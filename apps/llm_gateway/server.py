@@ -10,6 +10,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from apps.llm_gateway.guard import ValidationError, redact_output, validate_chat_request
 
 MAX_BODY_BYTES = 64 * 1024
+# A client gets this long, in seconds, to send its request. Without it a client that sends headers and then
+# nothing holds a thread forever, and enough of them exhaust the server.
+READ_TIMEOUT_SECONDS = 10.0
 
 
 def mock_model(messages: list[dict[str, str]]) -> str:
@@ -20,6 +23,7 @@ def mock_model(messages: list[dict[str, str]]) -> str:
 def make_handler(api_key: str):
     class Handler(BaseHTTPRequestHandler):
         server_version = "gateway"
+        timeout = READ_TIMEOUT_SECONDS
         sys_version = ""
 
         def _send(self, status: int, body: dict) -> None:
@@ -33,8 +37,9 @@ def make_handler(api_key: str):
             self.wfile.write(data)
 
         def _authorized(self) -> bool:
-            supplied = self.headers.get("Authorization", "").removeprefix("Bearer ").strip()
-            return hmac.compare_digest(supplied.encode(), api_key.encode())
+            scheme, _, supplied = self.headers.get("Authorization", "").partition(" ")
+            matches = hmac.compare_digest(supplied.strip().encode(), api_key.encode())
+            return scheme.lower() == "bearer" and matches
 
         def do_GET(self) -> None:  # noqa: N802
             if self.path == "/healthz":
@@ -47,11 +52,16 @@ def make_handler(api_key: str):
                 return self._send(404, {"error": "not found"})
             if not self._authorized():
                 return self._send(401, {"error": "unauthorized"})
-            length = int(self.headers.get("Content-Length") or 0)
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                return self._send(400, {"error": "invalid Content-Length"})
             if length <= 0 or length > MAX_BODY_BYTES:
                 return self._send(413, {"error": "invalid body size"})
             try:
                 messages = validate_chat_request(json.loads(self.rfile.read(length)))
+            except UnicodeDecodeError:
+                return self._send(400, {"error": "body must be UTF-8 JSON"})
             except (json.JSONDecodeError, ValidationError) as exc:
                 return self._send(400, {"error": str(exc)})
             reply = redact_output(mock_model(messages))

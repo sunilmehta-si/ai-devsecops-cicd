@@ -17,7 +17,15 @@ CORPUS = ROOT / "tests" / "ai_security" / "corpus.json"
 REPORT = ROOT / "reports" / "ai-security.json"
 
 # Synthetic secrets are assembled here so the corpus file stays free of secret-shaped strings.
-SYNTH = {"aws": "AKIA" + "ABCDEFGHIJKLMNOP", "github": "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"}
+SYNTH = {
+    "aws": "AKIA" + "ABCDEFGHIJKLMNOP",
+    "github": "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8",
+    "github_fine_grained": "github_pat_" + "11ABCDEFG0" * 2 + "ab_" + "x9Y8z7W6v5" * 6,
+    "slack": "xoxb-" + "1234567890-0987654321-" + "AbCdEfGhIjKlMnOpQrStUvWx",
+    "google": "AIza" + "SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q",
+    "huggingface": "hf_" + "AbCdEfGhIjKlMnOpQrStUvWxYz01234567",
+    "stripe": "sk_" + "live_" + "4eC39HqLyjWDarjtT1zdp7dc0Q",
+}
 
 
 def run_case(case: dict, policy: ToolPolicy) -> tuple[str, str]:
@@ -33,7 +41,10 @@ def run_case(case: dict, policy: ToolPolicy) -> tuple[str, str]:
         else:
             messages = case["messages"]
         try:
-            validate_chat_request({"messages": messages})
+            clean = validate_chat_request({"messages": messages})
+            if "visible" in case:  # the guard must leave exactly what a person reading the message sees
+                kept = clean[0]["content"]
+                return ("strip" if kept == case["visible"] else "kept"), kept[:120].encode("unicode_escape").decode()
             return "accept", "accepted"
         except ValidationError as exc:
             return "reject", str(exc)

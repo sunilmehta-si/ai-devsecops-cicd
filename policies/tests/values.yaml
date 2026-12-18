@@ -1,0 +1,11 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Value
+metadata:
+  name: namespaces
+namespaceSelector:
+- name: ai-gateway
+  labels:
+    kubernetes.io/metadata.name: ai-gateway
+- name: kube-system
+  labels:
+    kubernetes.io/metadata.name: kube-system

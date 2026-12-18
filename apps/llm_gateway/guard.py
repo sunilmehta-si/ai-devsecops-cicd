@@ -8,11 +8,21 @@ MAX_MESSAGES = 32
 MAX_CHARS_PER_MESSAGE = 4000
 ALLOWED_ROLES = {"system", "user", "assistant"}
 CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+# Characters a reader does not see but a model reads. Unicode tag characters (U+E0000-U+E007F) mirror ASCII, so
+# whole instructions can be hidden in them ("ASCII smuggling"); bidirectional overrides make text display in a
+# different order than it is read; zero-width spaces split words that a filter would match. Zero-width joiner and
+# non-joiner are kept: Indic and Persian scripts and emoji sequences need them.
+INVISIBLE_CHARS = re.compile("[\u200b\u2060-\u2064\ufeff\u202a-\u202e\u2066-\u2069\U000e0000-\U000e007f]")
 
 # Output redaction: credentials must never leave the gateway, even if a model emits one.
 OUTPUT_SECRETS = [
     re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b"),
+    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{80,}\b"),  # GitHub fine-grained personal access token
+    re.compile(r"\bxox[abpors]-[A-Za-z0-9-]{10,}"),  # Slack bot, user and app tokens
+    re.compile(r"\bAIza[0-9A-Za-z_\-]{35}"),  # Google API key
+    re.compile(r"\bhf_[A-Za-z0-9]{34,}\b"),  # Hugging Face access token
+    re.compile(r"\b[rs]k_live_[0-9A-Za-z]{24,}\b"),  # Stripe live secret and restricted keys
     re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_\-]{20,}\b"),
     re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
 ]
@@ -42,7 +52,7 @@ def validate_chat_request(payload: Any) -> list[dict[str, str]]:
             raise ValidationError("content must be a non-empty string")
         if len(content) > MAX_CHARS_PER_MESSAGE:
             raise ValidationError("message too long")
-        clean.append({"role": role, "content": CONTROL_CHARS.sub("", content)})
+        clean.append({"role": role, "content": INVISIBLE_CHARS.sub("", CONTROL_CHARS.sub("", content))})
     return clean
 
 

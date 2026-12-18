@@ -30,7 +30,8 @@ class ToolPolicy:
         if "\x00" in requested:
             raise PolicyDenied("invalid path")
         root = PurePosixPath(self.workspace)
-        candidate = PurePosixPath(requested)
+        # A backslash separates directories on Windows, so "docs\\..\\.env" must resolve like "docs/../.env".
+        candidate = PurePosixPath(requested.replace("\\", "/"))
         parts: list[str] = []
         for part in (candidate if candidate.is_absolute() else root / candidate).parts[1:]:
             if part == "..":
@@ -41,7 +42,9 @@ class ToolPolicy:
         resolved = PurePosixPath("/", *parts)
         if resolved != root and root not in resolved.parents:
             raise PolicyDenied("path escapes the workspace")
-        if any(part in self.blocked_names or part.startswith(".env") for part in resolved.parts):
+        # macOS and Windows file systems ignore case by default, so ".ENV" opens ".env".
+        blocked = {name.lower() for name in self.blocked_names}
+        if any(part.lower() in blocked or part.lower().startswith(".env") for part in resolved.parts):
             raise PolicyDenied("path targets a protected file")
         return str(resolved)
 
@@ -53,3 +56,9 @@ class ToolPolicy:
             raise PolicyDenied("credentials in URLs are not allowed")
         if parsed.hostname not in self.allowed_hosts:
             raise PolicyDenied(f"host {parsed.hostname!r} is not allowlisted")
+        try:
+            port = parsed.port
+        except ValueError:
+            raise PolicyDenied("invalid port") from None
+        if port not in (None, 443):  # an allowlisted name says nothing about other services on that machine
+            raise PolicyDenied(f"port {port} is not allowed")

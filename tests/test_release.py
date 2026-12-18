@@ -1,0 +1,69 @@
+import pathlib
+import re
+import unittest
+
+import yaml
+
+import apps
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+class ReleaseTests(unittest.TestCase):
+    def test_the_deployment_runs_the_version_a_release_tag_publishes(self):
+        deployment = yaml.safe_load((ROOT / "deploy/base/deployment.yaml").read_text())
+        image = deployment["spec"]["template"]["spec"]["containers"][0]["image"]
+        self.assertEqual(image, f"ghcr.io/sunilmehta-si/ai-devsecops-cicd:{apps.__version__}")
+
+    def test_a_release_tag_publishes_its_version_and_must_match_the_code(self):
+        workflow = (ROOT / ".github/workflows/build-sign.yml").read_text()
+        self.assertIn('tags: ["v*"]', workflow)
+        self.assertIn('version="${GITHUB_REF_NAME#v}"', workflow)
+        self.assertIn('echo "${IMAGE}:${version}"', workflow)
+        self.assertIn("apps.__version__", workflow)
+        self.assertIn("tags: ${{ steps.tags.outputs.list }}", workflow)
+
+    def test_the_version_is_semantic(self):
+        self.assertRegex(apps.__version__, r"^\d+\.\d+\.\d+$")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class DocumentationTests(unittest.TestCase):
+    def test_the_readme_counts_are_true(self):
+        import json
+
+        readme = (ROOT / "README.md").read_text()
+        cases = len(json.loads((ROOT / "tests/ai_security/corpus.json").read_text())["cases"])
+        self.assertIn(f"({cases} cases, includes benign controls)", readme)
+        words = {4: "four", 5: "five", 6: "six"}
+        workflows = len(list((ROOT / ".github/workflows").glob("*.yml")))
+        self.assertIn(f"({words[workflows]} workflows,", readme)
+        self.assertIn(f"all {words[workflows]} workflows pass", readme)
+
+    def test_every_corpus_case_the_threat_model_names_exists(self):
+        import json
+
+        ids = {c["id"] for c in json.loads((ROOT / "tests/ai_security/corpus.json").read_text())["cases"]}
+        text = (ROOT / "docs/threat-model.md").read_text()
+        named = set(re.findall(r"\b(?:INJ|LEAK)-\d{3}\b", text))
+        for prefix, first, last in re.findall(r"\b(INJ|LEAK)-(\d{3})\.\.(\d{3})\b", text):
+            named |= {f"{prefix}-{i:03d}" for i in range(int(first), int(last) + 1)}
+        for prefix, first, second in re.findall(r"\b(INJ|LEAK)-(\d{3})/(\d{3})\b", text):
+            named |= {f"{prefix}-{first}", f"{prefix}-{second}"}
+        self.assertTrue(named)
+        self.assertLessEqual(named, ids)
+
+
+class ChangelogTests(unittest.TestCase):
+    def test_the_newest_entry_is_this_version(self):
+        text = (ROOT / "CHANGELOG.md").read_text()
+        self.assertEqual(re.findall(r"^## \[([\d.]+)\]", text, re.M)[0], apps.__version__)
+
+    def test_the_corpus_size_it_gives_is_true(self):
+        import json
+
+        cases = len(json.loads((ROOT / "tests/ai_security/corpus.json").read_text())["cases"])
+        self.assertIn(f"The AI security corpus has {cases} cases", (ROOT / "CHANGELOG.md").read_text())

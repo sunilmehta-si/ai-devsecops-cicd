@@ -1,0 +1,87 @@
+# Run with `kyverno test policies/tests` (CI pins the CLI). The signature policy needs a registry and the
+# transparency log, so the kind job tests it instead.
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: ai-gateway-policies
+policies:
+- ../kyverno/pod-hardening.yaml
+- ../kyverno/registry-and-resources.yaml
+resources:
+- pods.yaml
+variables: values.yaml
+results:
+- policy: pod-hardening
+  isValidatingPolicy: true
+  kind: Pod
+  resources:
+  - compliant
+  - by-digest
+  - other-registry
+  - lookalike-registry
+  - latest-tag
+  - no-tag
+  - no-limits
+  - memory-request-from-limit
+  - no-memory-request-or-limit
+  - init-container-from-another-registry
+  - init-container-without-limits
+  result: pass
+- policy: pod-hardening
+  isValidatingPolicy: true
+  kind: Pod
+  resources:
+  - runs-as-root
+  - no-pod-security-context
+  - privileged
+  - privileged-unset
+  - privilege-escalation
+  - writable-root
+  - keeps-capabilities
+  - host-network
+  - host-pid
+  - privileged-init-container
+  result: fail
+- policy: pod-hardening
+  isValidatingPolicy: true
+  kind: Pod
+  resources:
+  - elsewhere
+  result: skip
+- policy: registry-and-resources
+  isValidatingPolicy: true
+  kind: Pod
+  resources:
+  - compliant
+  - by-digest
+  - runs-as-root
+  - no-pod-security-context
+  - privileged
+  - privileged-unset
+  - privilege-escalation
+  - writable-root
+  - keeps-capabilities
+  - host-network
+  - host-pid
+  - privileged-init-container
+  - memory-request-from-limit
+  result: pass
+- policy: registry-and-resources
+  isValidatingPolicy: true
+  kind: Pod
+  resources:
+  - other-registry
+  - lookalike-registry
+  - latest-tag
+  - no-tag
+  - no-limits
+  - no-memory-request-or-limit
+  - init-container-from-another-registry
+  - init-container-without-limits
+  result: fail
+- policy: registry-and-resources
+  isValidatingPolicy: true
+  kind: Pod
+  resources:
+  - elsewhere
+  result: skip

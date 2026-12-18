@@ -1,0 +1,11 @@
+# Two replicas, so a node drain or a cluster upgrade takes at most one away at a time and the gateway keeps answering.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: llm-gateway
+  namespace: ai-gateway
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: llm-gateway

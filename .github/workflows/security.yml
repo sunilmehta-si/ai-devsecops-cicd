@@ -64,6 +64,9 @@ jobs:
         with:
           scan-type: config
           scan-ref: .
+          # The test pods for the admission policies break the rules on purpose, so the policies can be seen to refuse
+          # them. Nothing else is skipped; tests/test_workflow_pins.py keeps it that way.
+          skip-dirs: policies/tests
           severity: HIGH,CRITICAL
           exit-code: "1"
           format: sarif
