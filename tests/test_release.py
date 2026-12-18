@@ -55,3 +55,15 @@ class DocumentationTests(unittest.TestCase):
             named |= {f"{prefix}-{first}", f"{prefix}-{second}"}
         self.assertTrue(named)
         self.assertLessEqual(named, ids)
+
+
+class ChangelogTests(unittest.TestCase):
+    def test_the_newest_entry_is_this_version(self):
+        text = (ROOT / "CHANGELOG.md").read_text()
+        self.assertEqual(re.findall(r"^## \[([\d.]+)\]", text, re.M)[0], apps.__version__)
+
+    def test_the_corpus_size_it_gives_is_true(self):
+        import json
+
+        cases = len(json.loads((ROOT / "tests/ai_security/corpus.json").read_text())["cases"])
+        self.assertIn(f"The AI security corpus has {cases} cases", (ROOT / "CHANGELOG.md").read_text())

@@ -1,0 +1,37 @@
+# Changelog
+
+## [0.3.0] - 2026-12-18
+
+The admission policies work again, on Kyverno 1.20, and a kind cluster in CI now shows it. The gateway and the
+agent tool policy close gaps that the AI security corpus now covers.
+
+### Fixed
+- **The Kyverno policies did nothing on Kyverno 1.20**, which refuses `kyverno.io/v1` ClusterPolicies and no longer
+  runs them. They are now a ValidatingPolicy for pod hardening, one for registry, tags and resources, and an
+  ImageValidatingPolicy for signatures.
+- The policies matched every pod in the cluster, Kyverno's and kube-system's included. They now apply only in
+  `ai-gateway`.
+- Init and ephemeral containers were not checked, so an init container could run privileged or from any registry.
+- An image without a tag (which pulls `:latest`) was admitted.
+- A signature from any branch's run of `build-sign.yml` was accepted; now only `main` and release tags.
+- `deploy/base` ran image tag `0.1.0`, which was never published. Release tags now publish `X.Y.Z`, and a test holds the
+  manifest to the version.
+- Gateway: a non-numeric `Content-Length` or a body that is not UTF-8 dropped the connection instead of a 400; the
+  bare key was accepted without `Bearer`; a client that stopped sending held a thread forever (now 10 seconds).
+- Agent policy: `.ENV`, `Id_Rsa` and `docs\..\.env` got past the protected-file check, and any port on an allowlisted
+  host was allowed (now 443 only).
+
+### Added
+- Prompts are cleaned of Unicode tag characters, bidirectional overrides and zero-width spaces, which hide
+  instructions from a reader (ASCII smuggling).
+- Model output is redacted of GitHub fine-grained, Slack, Google, Hugging Face and Stripe live keys too.
+- The AI security corpus has 24 cases, up from 14.
+- `policies/tests`: a compliant pod and one breaking each rule, run through the Kyverno CLI v1.20.0 in CI, and held
+  to the offline check in `scripts/validate_manifests.py`.
+- `e2e/kind.sh` in CI: Kyverno 1.20 on kind refuses every pod and Deployment it should, admits the image signed on
+  `main` and pins it to the registry's digest, refuses one it cannot verify; `deploy/base` starts under restricted Pod
+  Security and its network policy admits only labelled namespaces.
+- A PodDisruptionBudget for the gateway, and the tests on Python 3.10 as well as 3.15.
+
+Earlier releases: [v0.2.0](https://github.com/sunilmehta-si/ai-devsecops-cicd/releases/tag/v0.2.0),
+[v0.1.0](https://github.com/sunilmehta-si/ai-devsecops-cicd/releases/tag/v0.1.0).
