@@ -14,6 +14,15 @@ cd "$(dirname "$0")/.."
 k() { kubectl --context "kind-$KIND_CLUSTER" "$@"; }
 ok() { echo "ok   $*"; }
 fail() { echo "FAIL $*"; exit 1; }
+# Kyverno's deployments report Available a little before its webhook answers, and a policy cannot be created until
+# it does. Retry only that; any other refusal stays an error.
+apply_policy() {
+  for _ in $(seq 30); do
+    if out=$(k apply -f "$1" 2>&1); then echo "$out"; return; fi
+    case "$out" in *"failed calling webhook"*) sleep 4 ;; *) fail "$1: $out" ;; esac
+  done
+  fail "$1: Kyverno's webhook did not answer: $out"
+}
 repo=ghcr.io/sunilmehta-si/ai-devsecops-cicd
 
 kind create cluster --name "$KIND_CLUSTER" --image "$KIND_NODE_IMAGE" --wait 120s
@@ -27,7 +36,8 @@ ok "Kyverno ${KYVERNO_VERSION} is running"
 # Without the restricted Pod Security label for now: that check runs before Kyverno's and would refuse most test
 # pods itself, so they would prove nothing about the policies.
 k create namespace ai-gateway
-k apply -f policies/kyverno/pod-hardening.yaml -f policies/kyverno/registry-and-resources.yaml
+apply_policy policies/kyverno/pod-hardening.yaml
+apply_policy policies/kyverno/registry-and-resources.yaml
 ok "Kyverno accepts the validating policies"
 
 # A policy takes effect a moment after it is created. Wait until a pod it must refuse is refused.
@@ -64,7 +74,7 @@ done
 [ -n "$signed" ] || fail "no image from the last 50 commits on main is published"
 echo "signed image: $signed"
 
-k apply -f policies/kyverno/verify-image-signature.yaml
+apply_policy policies/kyverno/verify-image-signature.yaml
 ok "Kyverno accepts the image validating policy"
 k apply -f deploy/base/namespace.yaml
 k -n ai-gateway create secret generic gateway-api-key --from-literal=value=made-up-for-this-cluster-only
