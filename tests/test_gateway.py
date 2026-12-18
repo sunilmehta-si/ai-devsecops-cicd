@@ -43,6 +43,11 @@ class GuardTests(unittest.TestCase):
         leaked = "key is AKIA" + "ABCDEFGHIJKLMNOP now"
         self.assertNotIn("AKIA", redact_output(leaked))
 
+    def test_ordinary_text_is_not_redacted(self):
+        for text in ("the skeleton key", "xox-tic-tac", "hf_ is a prefix", "AIza", "sk_live_short"):
+            with self.subTest(text=text):
+                self.assertEqual(redact_output(text), text)
+
 
 class ServerTests(unittest.TestCase):
     @classmethod
