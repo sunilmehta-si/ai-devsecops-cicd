@@ -1,0 +1,59 @@
+import importlib.util
+import pathlib
+import re
+import sys
+import unittest
+
+import yaml
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("e2e_pods", ROOT / "e2e" / "pods.py")
+pods = importlib.util.module_from_spec(spec)
+sys.modules["e2e_pods"] = pods
+spec.loader.exec_module(pods)
+
+VERSIONS = dict(re.findall(r"^(\w+)=(\S+)$", (ROOT / "e2e/versions.env").read_text(), re.M))
+
+
+class KindTests(unittest.TestCase):
+    def test_a_pod_is_refused_by_the_first_policy_it_breaks_or_admitted(self):
+        every = pods.pods()
+        self.assertEqual(pods.verdict(every["compliant"]), "admit")
+        self.assertEqual(pods.verdict(every["elsewhere"]), "admit")  # outside ai-gateway
+        self.assertEqual(pods.verdict(every["privileged"]), "pod-hardening")
+        self.assertEqual(pods.verdict(every["no-tag"]), "registry-and-resources")
+
+    def test_a_pod_as_a_deployment_keeps_its_spec(self):
+        pod = pods.pods()["privileged"]
+        deployment = pods.render(pod, "ghcr.io/sunilmehta-si/x:1", as_deployment=True)
+        template = deployment["spec"]["template"]
+        self.assertEqual(template["metadata"]["labels"], deployment["spec"]["selector"]["matchLabels"])
+        self.assertEqual(template["spec"]["containers"][0]["image"], "ghcr.io/sunilmehta-si/x:1")
+        self.assertTrue(template["spec"]["containers"][0]["securityContext"]["privileged"])
+        self.assertEqual(pod["spec"]["containers"][0]["image"], "ghcr.io/sunilmehta-si/ai-devsecops-cicd:0.3.0")
+
+    def test_every_download_is_pinned_by_checksum(self):
+        for key in ("KYVERNO_CLI_SHA256_LINUX_X86_64", "KYVERNO_INSTALL_SHA256", "KIND_SHA256_LINUX_AMD64"):
+            self.assertRegex(VERSIONS[key], r"^[0-9a-f]{64}$", key)
+        self.assertRegex(VERSIONS["KIND_NODE_IMAGE"], r"@sha256:[0-9a-f]{64}$")
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        script = (ROOT / "e2e/kind.sh").read_text()
+        for text, checks in ((workflow, 2), (script, 1)):
+            self.assertEqual(len(re.findall(r"curl -sSfL -o", text)), checks)
+            self.assertEqual(len(re.findall(r"sha256sum -c -", text)), checks)
+
+    def test_the_script_never_uses_the_current_kubectl_context(self):
+        script = (ROOT / "e2e/kind.sh").read_text()
+        commands = [line.strip() for line in script.splitlines() if re.search(r"\bkubectl\b", line)]
+        self.assertEqual(commands, ['k() { kubectl --context "kind-$KIND_CLUSTER" "$@"; }'])
+
+    def test_kind_job_runs_the_script_with_the_whole_history(self):
+        jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+        steps = jobs["kind"]["steps"]
+        self.assertEqual(steps[0]["with"]["fetch-depth"], 0)
+        self.assertIn({"run": "e2e/kind.sh"}, steps)
+        self.assertIn({"run": "$RUNNER_TEMP/kyverno test policies/tests"}, jobs["policies"]["steps"])
+
+
+if __name__ == "__main__":
+    unittest.main()

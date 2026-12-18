@@ -51,3 +51,34 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$name" -C "$RUNNER_TEMP" kyverno
       - run: $RUNNER_TEMP/kyverno test policies/tests
 
+  kind:
+    # The policies and deploy/base on a kind cluster with Kyverno: admission, signature verification, the
+    # restricted Pod Security level and the network policy. See e2e/kind.sh.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # e2e/kind.sh looks for the newest image signed from main
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+      - run: pip install --require-hashes -r .github/requirements/ci.txt
+      - name: Install kind
+        run: |
+          . e2e/versions.env
+          curl -sSfL -o "$RUNNER_TEMP/kind" "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          echo "${KIND_SHA256_LINUX_AMD64}  $RUNNER_TEMP/kind" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/kind"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - run: e2e/kind.sh
+      - name: Diagnostics
+        if: failure()
+        run: |
+          . e2e/versions.env
+          k() { kubectl --context "kind-$KIND_CLUSTER" "$@"; }
+          k get pods -A -o wide || true
+          k get validatingpolicies,imagevalidatingpolicies -o wide || true
+          k -n ai-gateway get events --sort-by=.lastTimestamp | tail -30 || true
+          k -n kyverno logs deployment/kyverno-admission-controller --tail=80 || true
