@@ -25,6 +25,17 @@ class PolicyTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(PolicyDenied):
                 POLICY.resolve_path(path)
 
+    def test_protected_files_blocked_in_any_case(self):
+        for path in [".ENV", "app/.Env.local", ".Git/config", "x/ID_RSA", ".AWS/credentials"]:
+            with self.subTest(path=path), self.assertRaises(PolicyDenied):
+                POLICY.resolve_path(path)
+
+    def test_backslashes_separate_directories(self):
+        for path in ["docs\\..\\.env", "..\\..\\etc\\passwd", "a\\.git\\config"]:
+            with self.subTest(path=path), self.assertRaises(PolicyDenied):
+                POLICY.resolve_path(path)
+        self.assertEqual(POLICY.resolve_path("docs\\readme.md"), "/workspace/docs/readme.md")
+
     def test_normal_paths_allowed(self):
         self.assertEqual(POLICY.resolve_path("docs/readme.md"), "/workspace/docs/readme.md")
         self.assertEqual(POLICY.resolve_path("docs/../src/a.py"), "/workspace/src/a.py")
