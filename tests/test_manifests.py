@@ -50,6 +50,15 @@ class ManifestTests(unittest.TestCase):
             with self.subTest(label=label):
                 self.assertTrue(mutate(fn), f"{label} should be rejected")
 
+    def test_every_manifest_is_in_the_kustomization_and_selects_the_gateway(self):
+        base = ROOT / "deploy" / "base"
+        listed = yaml.safe_load((base / "kustomization.yaml").read_text())["resources"]
+        self.assertEqual(sorted(listed), sorted(p.name for p in base.glob("*.yaml") if p.name != "kustomization.yaml"))
+        labels = GOOD["spec"]["template"]["metadata"]["labels"]
+        budget = yaml.safe_load((base / "poddisruptionbudget.yaml").read_text())
+        self.assertEqual(budget["spec"]["selector"]["matchLabels"], labels)
+        self.assertLess(budget["spec"]["maxUnavailable"], GOOD["spec"]["replicas"])
+
     def test_empty_directory_fails_closed(self):
         self.assertEqual(vm.main(["/nonexistent-dir"]), 1)
 
