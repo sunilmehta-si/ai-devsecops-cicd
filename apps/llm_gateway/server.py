@@ -10,6 +10,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from apps.llm_gateway.guard import ValidationError, redact_output, validate_chat_request
 
 MAX_BODY_BYTES = 64 * 1024
+# A client gets this long, in seconds, to send its request. Without it a client that sends headers and then
+# nothing holds a thread forever, and enough of them exhaust the server.
+READ_TIMEOUT_SECONDS = 10.0
 
 
 def mock_model(messages: list[dict[str, str]]) -> str:
@@ -20,6 +23,7 @@ def mock_model(messages: list[dict[str, str]]) -> str:
 def make_handler(api_key: str):
     class Handler(BaseHTTPRequestHandler):
         server_version = "gateway"
+        timeout = READ_TIMEOUT_SECONDS
         sys_version = ""
 
         def _send(self, status: int, body: dict) -> None:

@@ -7,6 +7,7 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 
 from apps.llm_gateway.guard import ValidationError, redact_output, validate_chat_request
+from apps.llm_gateway import server
 from apps.llm_gateway.server import make_handler
 
 TEST_KEY = "test-key-for-unit-tests-only"  # secret-scan:allow
@@ -76,6 +77,20 @@ class ServerTests(unittest.TestCase):
     def test_a_body_that_is_not_utf8_is_a_bad_request(self):
         status, body = self.raw(self.chat(b'{"messages": "\xff\xfe"}'))
         self.assertEqual((status, json.loads(body)), (400, {"error": "body must be UTF-8 JSON"}))
+
+    def test_a_client_that_stops_sending_is_disconnected(self):
+        handler = make_handler(TEST_KEY)
+        self.assertEqual(handler.timeout, server.READ_TIMEOUT_SECONDS)
+        handler.timeout = 0.3
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        try:
+            with socket.create_connection(httpd.server_address, timeout=5) as sock:
+                sock.sendall(self.chat(b"{}", length="100")[:-2])  # promises 100 bytes, sends none
+                self.assertEqual(sock.recv(1024), b"")  # closed by the server, well before our 5 s
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
 
     def test_health(self):
         with urllib.request.urlopen(self.base + "/healthz") as resp:
