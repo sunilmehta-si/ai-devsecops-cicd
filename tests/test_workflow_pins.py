@@ -77,6 +77,14 @@ class WorkflowPinTests(unittest.TestCase):
         self.assertNotIn("trivyignores", text)
         self.assertFalse((ROOT / ".trivyignore").exists())
 
+    def test_the_sbom_step_does_not_write_to_a_release(self):
+        # On a tag with a release, sbom-action attaches the SBOM to it by default; the job may only read
+        # contents, so v0.3.0 failed there and skipped signing.
+        text = (ROOT / ".github/workflows/build-sign.yml").read_text()
+        self.assertRegex(text, r"permissions:\n      contents: read")
+        step = text.split("- name: Generate SBOM", 1)[1].split("\n      - ", 1)[0]
+        self.assertIn("upload-release-assets: false", step)
+
 
 if __name__ == "__main__":
     unittest.main()
