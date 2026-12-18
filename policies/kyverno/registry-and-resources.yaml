@@ -37,8 +37,9 @@ spec:
         variables.images.all(i, i.contains('@sha256:') ||
           (i.split('/')[i.split('/').size() - 1].contains(':') && !i.endsWith(':latest')))
       message: "Use a version tag or a digest: :latest and images without a tag are not allowed."
+    # Kubernetes sets a missing request to the limit before admission; the Kyverno CLI does not, so a limit counts as
+    # the request here and both give the same verdict.
     - expression: >-
-        variables.workloads.all(c, has(c.resources) &&
-          has(c.resources.requests) && 'cpu' in c.resources.requests && 'memory' in c.resources.requests &&
-          has(c.resources.limits) && 'cpu' in c.resources.limits && 'memory' in c.resources.limits)
+        variables.workloads.all(c, has(c.resources) && has(c.resources.limits) &&
+          'cpu' in c.resources.limits && 'memory' in c.resources.limits)
       message: "CPU and memory requests and limits are required."
