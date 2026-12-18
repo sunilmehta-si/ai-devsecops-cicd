@@ -551,7 +551,38 @@ spec:
 apiVersion: v1
 kind: Pod
 metadata:
-  name: no-memory-request
+  name: memory-request-from-limit
+  namespace: ai-gateway
+  annotations:
+    expect.policies.test/pod-hardening: pass
+    expect.policies.test/registry-and-resources: pass
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+  - name: gateway
+    image: ghcr.io/sunilmehta-si/ai-devsecops-cicd:0.3.0
+    securityContext:
+      privileged: false
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop:
+        - ALL
+    resources:
+      requests:
+        cpu: 100m
+      limits:
+        cpu: 500m
+        memory: 128Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: no-memory-request-or-limit
   namespace: ai-gateway
   annotations:
     expect.policies.test/pod-hardening: pass
@@ -577,7 +608,6 @@ spec:
         cpu: 100m
       limits:
         cpu: 500m
-        memory: 128Mi
 ---
 apiVersion: v1
 kind: Pod

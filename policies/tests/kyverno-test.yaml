@@ -22,7 +22,8 @@ results:
   - latest-tag
   - no-tag
   - no-limits
-  - no-memory-request
+  - memory-request-from-limit
+  - no-memory-request-or-limit
   - init-container-from-another-registry
   - init-container-without-limits
   result: pass
@@ -63,6 +64,7 @@ results:
   - host-network
   - host-pid
   - privileged-init-container
+  - memory-request-from-limit
   result: pass
 - policy: registry-and-resources
   isValidatingPolicy: true
@@ -73,7 +75,7 @@ results:
   - latest-tag
   - no-tag
   - no-limits
-  - no-memory-request
+  - no-memory-request-or-limit
   - init-container-from-another-registry
   - init-container-without-limits
   result: fail

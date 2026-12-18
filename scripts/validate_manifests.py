@@ -59,7 +59,9 @@ def registry_problems(spec: dict, name: str) -> list[str]:
             problems.append(f"{cname}: image must use an immutable tag or digest, not latest")
     for c in [*spec.get("containers", []), *spec.get("initContainers", [])]:
         cname, res = f"{name}/{c['name']}", c.get("resources") or {}
-        if not (res.get("requests") or {}).get("cpu") or not (res.get("requests") or {}).get("memory"):
+        # Kubernetes sets a missing request to the limit before admission, so a limit alone is a request too.
+        requests = {**(res.get("limits") or {}), **(res.get("requests") or {})}
+        if not requests.get("cpu") or not requests.get("memory"):
             problems.append(f"{cname}: cpu and memory requests are required")
         if not (res.get("limits") or {}).get("cpu") or not (res.get("limits") or {}).get("memory"):
             problems.append(f"{cname}: cpu and memory limits are required")
