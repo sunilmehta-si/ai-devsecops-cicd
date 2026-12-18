@@ -33,8 +33,9 @@ def make_handler(api_key: str):
             self.wfile.write(data)
 
         def _authorized(self) -> bool:
-            supplied = self.headers.get("Authorization", "").removeprefix("Bearer ").strip()
-            return hmac.compare_digest(supplied.encode(), api_key.encode())
+            scheme, _, supplied = self.headers.get("Authorization", "").partition(" ")
+            matches = hmac.compare_digest(supplied.strip().encode(), api_key.encode())
+            return scheme.lower() == "bearer" and matches
 
         def do_GET(self) -> None:  # noqa: N802
             if self.path == "/healthz":

@@ -85,6 +85,13 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.post({"messages": []}, key=None)[0], 401)
         self.assertEqual(self.post({"messages": []}, key="wrong")[0], 401)
 
+    def test_the_key_counts_only_as_a_bearer_token(self):
+        body = b'{"messages": [{"role": "user", "content": "hi"}]}'
+        for auth in (TEST_KEY, f"Basic {TEST_KEY}", f"Bearer{TEST_KEY}"):
+            with self.subTest(auth=auth.replace(TEST_KEY, "KEY")):
+                self.assertEqual(self.raw(self.chat(body, auth=auth))[0], 401)
+        self.assertEqual(self.raw(self.chat(body, auth=f"bearer {TEST_KEY}"))[0], 200)
+
     def test_rejects_invalid_body(self):
         self.assertEqual(self.post({"messages": []})[0], 400)
 
