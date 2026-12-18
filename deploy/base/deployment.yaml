@@ -24,7 +24,9 @@ spec:
           type: RuntimeDefault
       containers:
         - name: gateway
-          image: ghcr.io/sunilmehta-si/ai-devsecops-cicd:0.1.0
+          # build-sign.yml publishes this tag when the release tag of the same version is pushed; tests/test_release.py
+          # holds it to apps.__version__. The admission policy swaps the tag for the digest it verified.
+          image: ghcr.io/sunilmehta-si/ai-devsecops-cicd:0.2.0
           ports:
             - containerPort: 8080
           env:

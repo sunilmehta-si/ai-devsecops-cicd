@@ -32,6 +32,22 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image tags
+        id: tags
+        # Every image is tagged with its commit. A release tag vX.Y.Z also tags it X.Y.Z, the tag deploy/base runs,
+        # and must match apps.__version__, so the manifest never names an image that was not published.
+        run: |
+          {
+            echo "list<<EOF"
+            echo "${IMAGE}:${GITHUB_SHA}"
+            if [ "$GITHUB_REF_TYPE" = tag ]; then
+              version="${GITHUB_REF_NAME#v}"
+              [ "$version" = "$(python3 -c 'import apps; print(apps.__version__)')" ] \
+                || { echo "::error::tag $GITHUB_REF_NAME does not match apps.__version__"; exit 1; }
+              echo "${IMAGE}:${version}"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
       - name: Build and push image
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -39,7 +55,7 @@ jobs:
           context: .
           push: ${{ github.event_name != 'pull_request' }}
           load: ${{ github.event_name == 'pull_request' }}
-          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          tags: ${{ steps.tags.outputs.list }}
           # Provenance turns the image into a manifest list, which the docker exporter used by `load` on pull
           # requests can't import. Attest provenance only when pushing; PRs build a plain image to scan.
           provenance: ${{ github.event_name != 'pull_request' && 'mode=max' || 'false' }}
