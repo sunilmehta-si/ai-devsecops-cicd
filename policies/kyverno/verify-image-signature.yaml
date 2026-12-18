@@ -1,5 +1,10 @@
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+# Only images that this repository's build-sign workflow signed may run, checked against the keyless certificate that
+# GitHub's OIDC issuer gave the workflow and the public transparency log. The tag is replaced by the digest that was
+# verified, so the image that runs is the image that was checked. Fails closed: if Kyverno cannot verify, the pod is
+# refused. An ImageValidatingPolicy: Kyverno 1.20 refuses and no longer runs the kyverno.io/v1 ClusterPolicy this
+# replaced. It reads cosign's newer bundle signatures as well as the older .sig tags.
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
 metadata:
   name: verify-image-signature
   annotations:
@@ -7,25 +12,34 @@ metadata:
     policies.kyverno.io/category: Supply Chain Security
     policies.kyverno.io/severity: high
 spec:
-  validationFailureAction: Enforce
-  background: false
-  webhookTimeoutSeconds: 30
-  rules:
-    - name: require-keyless-signature-from-build-workflow
-      match:
-        any:
-          - resources:
-              kinds: [Pod]
-      verifyImages:
-        - imageReferences:
-            - "ghcr.io/sunilmehta-si/ai-devsecops-cicd*"
-          mutateDigest: true
-          verifyDigest: true
-          required: true
-          attestors:
-            - entries:
-                - keyless:
-                    issuer: https://token.actions.githubusercontent.com
-                    subjectRegExp: "^https://github.com/sunilmehta-si/ai-devsecops-cicd/\\.github/workflows/build-sign\\.yml@.*$"
-                    rekor:
-                      url: https://rekor.sigstore.dev
+  validationActions: [Deny]
+  failurePolicy: Fail
+  webhookConfiguration:
+    timeoutSeconds: 30
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: ai-gateway
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  matchImageReferences:
+    - glob: "ghcr.io/sunilmehta-si/ai-devsecops-cicd*"
+  validationConfigurations:
+    mutateDigest: true
+    verifyDigest: true
+    required: true
+  attestors:
+    - name: buildsign
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subjectRegExp: "^https://github\\.com/sunilmehta-si/ai-devsecops-cicd/\\.github/workflows/build-sign\\.yml@refs/(heads/main|tags/v.*)$"
+        ctlog:
+          url: https://rekor.sigstore.dev
+  validations:
+    - expression: "images.containers.map(image, verifyImageSignatures(image, [attestors.buildsign])).all(e, e > 0)"
+      message: "The image must be signed by this repository's build-sign workflow on main or a release tag."
