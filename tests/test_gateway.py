@@ -1,4 +1,5 @@
 import json
+import socket
 import threading
 import unittest
 import urllib.error
@@ -51,6 +52,26 @@ class ServerTests(unittest.TestCase):
                 return resp.status, json.load(resp)
         except urllib.error.HTTPError as err:
             return err.code, json.load(err)
+
+    def raw(self, request: bytes) -> tuple[int, bytes]:
+        """Sends bytes as they are, for requests urllib refuses to make, and returns the status and body."""
+        with socket.create_connection(self.httpd.server_address, timeout=5) as sock:
+            sock.sendall(request)
+            data = b""
+            while chunk := sock.recv(65536):
+                data += chunk
+        head, _, body = data.partition(b"\r\n\r\n")
+        return int(head.split()[1]), body
+
+    def chat(self, body: bytes, length: str | None = None, auth: str | None = None) -> bytes:
+        length = str(len(body)) if length is None else length
+        auth = f"Bearer {TEST_KEY}" if auth is None else auth
+        return (b"POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nConnection: close\r\n"
+                + f"Authorization: {auth}\r\nContent-Length: {length}\r\n\r\n".encode() + body)
+
+    def test_a_content_length_that_is_not_a_number_is_a_bad_request(self):
+        status, body = self.raw(self.chat(b"{}", length="ten"))
+        self.assertEqual((status, json.loads(body)), (400, {"error": "invalid Content-Length"}))
 
     def test_health(self):
         with urllib.request.urlopen(self.base + "/healthz") as resp:

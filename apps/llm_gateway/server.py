@@ -47,7 +47,10 @@ def make_handler(api_key: str):
                 return self._send(404, {"error": "not found"})
             if not self._authorized():
                 return self._send(401, {"error": "unauthorized"})
-            length = int(self.headers.get("Content-Length") or 0)
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                return self._send(400, {"error": "invalid Content-Length"})
             if length <= 0 or length > MAX_BODY_BYTES:
                 return self._send(413, {"error": "invalid body size"})
             try:
