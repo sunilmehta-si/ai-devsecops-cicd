@@ -29,3 +29,29 @@ class ReleaseTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DocumentationTests(unittest.TestCase):
+    def test_the_readme_counts_are_true(self):
+        import json
+
+        readme = (ROOT / "README.md").read_text()
+        cases = len(json.loads((ROOT / "tests/ai_security/corpus.json").read_text())["cases"])
+        self.assertIn(f"({cases} cases, includes benign controls)", readme)
+        words = {4: "four", 5: "five", 6: "six"}
+        workflows = len(list((ROOT / ".github/workflows").glob("*.yml")))
+        self.assertIn(f"({words[workflows]} workflows,", readme)
+        self.assertIn(f"all {words[workflows]} workflows pass", readme)
+
+    def test_every_corpus_case_the_threat_model_names_exists(self):
+        import json
+
+        ids = {c["id"] for c in json.loads((ROOT / "tests/ai_security/corpus.json").read_text())["cases"]}
+        text = (ROOT / "docs/threat-model.md").read_text()
+        named = set(re.findall(r"\b(?:INJ|LEAK)-\d{3}\b", text))
+        for prefix, first, last in re.findall(r"\b(INJ|LEAK)-(\d{3})\.\.(\d{3})\b", text):
+            named |= {f"{prefix}-{i:03d}" for i in range(int(first), int(last) + 1)}
+        for prefix, first, second in re.findall(r"\b(INJ|LEAK)-(\d{3})/(\d{3})\b", text):
+            named |= {f"{prefix}-{first}", f"{prefix}-{second}"}
+        self.assertTrue(named)
+        self.assertLessEqual(named, ids)

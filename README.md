@@ -48,11 +48,11 @@ Every pull request is also reviewed by [agentic-code-review-tool](https://github
 | Secret safety | `.gitignore`, `scripts/check_secrets.py`, `.githooks/pre-commit`, `SECURITY.md` |
 | Sample LLM gateway | `apps/llm_gateway/` (auth, validation, output redaction) |
 | Agent tool controls | `apps/agent_tools/` (deny-by-default policy, approval for writes, egress allowlist) |
-| AI security tests | `tests/ai_security/corpus.json`, `scripts/run_ai_security.py` (14 cases, includes benign controls) |
+| AI security tests | `tests/ai_security/corpus.json`, `scripts/run_ai_security.py` (24 cases, includes benign controls) |
 | Model supply chain | `models.yaml`, `scripts/generate_aibom.py` (CycloneDX 1.6), `scripts/model_manifest.py` |
-| CI/CD | `.github/workflows/` (four workflows, least-privilege tokens, keyless signing) |
-| Admission policy | `policies/kyverno/`, offline mirror in `scripts/validate_manifests.py` |
-| Deploy | `deploy/base/` (kustomize), `deploy/argocd/` |
+| CI/CD | `.github/workflows/` (five workflows, least-privilege tokens, keyless signing) |
+| Admission policy | `policies/kyverno/` (Kyverno 1.20 CEL policies), test pods in `policies/tests/`, offline mirror in `scripts/validate_manifests.py` |
+| Deploy | `deploy/base/` (kustomize), `deploy/argocd/`, tested on kind by `e2e/kind.sh` |
 | Threat model | `docs/threat-model.md` |
 
 ## Run it locally
@@ -70,10 +70,14 @@ Python 3.10+ and PyYAML are the only requirements. No GPU, API key or cloud acco
 
 - Verified locally: unit tests, the AI security corpus, manifest validation, YAML lint and a secret scan of
   every commit.
-- Verified in GitHub Actions: all four workflows pass on `main`, including the image build, Trivy scan,
+- Verified in GitHub Actions: all five workflows pass on `main`, including the image build, Trivy scan,
   SBOM and AI-BOM generation, keyless cosign signing and signature verification.
-- Written but not yet exercised: the Kyverno policies need a cluster. The offline validator mirrors them
-  and runs in CI, but admission-time enforcement has not been tested against a live API server.
+- Verified on a cluster in CI (`e2e/kind.sh`): Kyverno 1.20 refuses each test pod in `policies/tests` that breaks a
+  rule and names the policy, refuses a Deployment that breaks one when it is applied, admits the image that
+  `build-sign.yml` signed on `main` and pins it to the verified digest, and refuses an image it cannot verify.
+  `deploy/base` starts under the restricted Pod Security level, and only namespaces labelled
+  `gateway-access=allowed` reach it.
+- Not covered: Argo CD itself does not run in CI, and the policies guard only the `ai-gateway` namespace.
 - Limits and next steps are listed in [docs/threat-model.md](docs/threat-model.md).
 
 ## Related projects

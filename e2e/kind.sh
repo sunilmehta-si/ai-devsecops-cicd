@@ -88,7 +88,11 @@ ok "an image the signature policy cannot verify is refused"
 k kustomize deploy/base | sed "s#image: $repo:.*#image: $signed#" | k apply -f -
 k -n ai-gateway rollout status deployment/llm-gateway --timeout=180s
 running=$(k -n ai-gateway get pods -l app.kubernetes.io/name=llm-gateway -o jsonpath='{.items[0].spec.containers[0].image}')
-case "$running" in "$repo@sha256:"*) ;; *) fail "the image was not pinned to the verified digest: $running" ;; esac
+digest=$(curl -sSf -o /dev/null -D - -H "Authorization: Bearer $token" \
+  -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json" \
+  "https://ghcr.io/v2/sunilmehta-si/ai-devsecops-cicd/manifests/${signed##*:}" \
+  | tr -d '\r' | sed -n 's/^docker-content-digest: //Ip')
+[ "$running" = "$signed@$digest" ] || fail "the image was not pinned to the digest in the registry ($digest): $running"
 ok "deploy/base runs the signed image, pinned to the digest that was verified ($running)"
 
 for ns in allowed stranger; do
