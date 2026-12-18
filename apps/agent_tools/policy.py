@@ -56,3 +56,9 @@ class ToolPolicy:
             raise PolicyDenied("credentials in URLs are not allowed")
         if parsed.hostname not in self.allowed_hosts:
             raise PolicyDenied(f"host {parsed.hostname!r} is not allowlisted")
+        try:
+            port = parsed.port
+        except ValueError:
+            raise PolicyDenied("invalid port") from None
+        if port not in (None, 443):  # an allowlisted name says nothing about other services on that machine
+            raise PolicyDenied(f"port {port} is not allowed")

@@ -46,6 +46,12 @@ class PolicyTests(unittest.TestCase):
             with self.subTest(url=url), self.assertRaises(PolicyDenied):
                 POLICY.check_url(url)
         POLICY.check_url("https://api.github.com/repos/x/y")
+        POLICY.check_url("https://api.github.com:443/repos/x/y")
+
+    def test_only_the_https_port(self):
+        for url in ["https://api.github.com:8443/x", "https://api.github.com:22/", "https://api.github.com:99999/"]:
+            with self.subTest(url=url), self.assertRaises(PolicyDenied):
+                POLICY.check_url(url)
 
     def test_malformed_calls(self):
         self.assertFalse(dispatch({"tool": 5}, POLICY)["ok"])
