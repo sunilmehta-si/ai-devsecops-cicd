@@ -143,7 +143,6 @@ spec:
     image: ghcr.io/sunilmehta-si/ai-devsecops-cicd:0.3.0
     securityContext:
       privileged: true
-      allowPrivilegeEscalation: false
       readOnlyRootFilesystem: true
       capabilities:
         drop:
@@ -382,7 +381,6 @@ spec:
     image: ghcr.io/sunilmehta-si/ai-devsecops-cicd:0.3.0
     securityContext:
       privileged: true
-      allowPrivilegeEscalation: false
       readOnlyRootFilesystem: true
       capabilities: *id001
     resources:
@@ -692,7 +690,6 @@ spec:
     image: ghcr.io/sunilmehta-si/ai-devsecops-cicd:0.3.0
     securityContext:
       privileged: true
-      allowPrivilegeEscalation: false
       readOnlyRootFilesystem: true
       capabilities:
         drop:

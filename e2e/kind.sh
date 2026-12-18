@@ -43,7 +43,7 @@ ok "Kyverno accepts the validating policies"
 # A policy takes effect a moment after it is created. Wait until a pod it must refuse is refused.
 python3 e2e/pods.py privileged > "$RUNNER_TEMP/probe.yaml"
 for _ in $(seq 60); do
-  k apply --dry-run=server -f "$RUNNER_TEMP/probe.yaml" > /dev/null 2>&1 || break
+  case "$(k apply --dry-run=server -f "$RUNNER_TEMP/probe.yaml" 2>&1)" in *pod-hardening*) break ;; esac
   sleep 2
 done
 

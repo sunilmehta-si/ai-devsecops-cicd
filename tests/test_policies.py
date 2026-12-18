@@ -31,6 +31,14 @@ class PolicyTests(unittest.TestCase):
                 with self.subTest(pod=pod["metadata"]["name"], policy=policy):
                     self.assertEqual("fail" if found[policy] else "pass", expected(pod, policy), found[policy])
 
+    def test_no_pod_is_one_that_kubernetes_itself_refuses(self):
+        """Privileged with allowPrivilegeEscalation: false is invalid, so the policy would never see such a pod."""
+        for pod in PODS:
+            for c in vm.all_containers(pod["spec"]):
+                sc = c.get("securityContext") or {}
+                with self.subTest(pod=pod["metadata"]["name"], container=c["name"]):
+                    self.assertFalse(sc.get("privileged") and sc.get("allowPrivilegeEscalation") is False)
+
     def test_each_rule_is_broken_by_some_pod(self):
         for policy in VALIDATING:
             verdicts = {expected(pod, policy) for pod in PODS}
