@@ -73,6 +73,10 @@ class ServerTests(unittest.TestCase):
         status, body = self.raw(self.chat(b"{}", length="ten"))
         self.assertEqual((status, json.loads(body)), (400, {"error": "invalid Content-Length"}))
 
+    def test_a_body_that_is_not_utf8_is_a_bad_request(self):
+        status, body = self.raw(self.chat(b'{"messages": "\xff\xfe"}'))
+        self.assertEqual((status, json.loads(body)), (400, {"error": "body must be UTF-8 JSON"}))
+
     def test_health(self):
         with urllib.request.urlopen(self.base + "/healthz") as resp:
             self.assertEqual(json.load(resp), {"status": "ok"})

@@ -55,6 +55,8 @@ def make_handler(api_key: str):
                 return self._send(413, {"error": "invalid body size"})
             try:
                 messages = validate_chat_request(json.loads(self.rfile.read(length)))
+            except UnicodeDecodeError:
+                return self._send(400, {"error": "body must be UTF-8 JSON"})
             except (json.JSONDecodeError, ValidationError) as exc:
                 return self._send(400, {"error": str(exc)})
             reply = redact_output(mock_model(messages))
