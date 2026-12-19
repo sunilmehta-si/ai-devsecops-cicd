@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- A release tag's image was left unsigned when its GitHub release already existed: the SBOM step tried to attach
+  files to the release, which the job may not write, and failed before signing. It no longer writes to the release;
+  the SBOM is still attached to the image as a signed attestation.
+- A release tag rebuilt the image and moved main's commit tag to it, so a failed tag build left that tag on an
+  unsigned image. A release tag now pushes only `X.Y.Z`, and the scan and the SBOM read the pushed image by digest.
+
 ## [0.3.0] - 2026-12-18
 
 The admission policies work again, on Kyverno 1.20, and a kind cluster in CI now shows it. The gateway and the
