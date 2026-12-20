@@ -28,6 +28,12 @@ class ScanLineTests(unittest.TestCase):
             with self.subTest(label=label):
                 self.assertIn(label, cs.scan_line(f"value = {value}"))
 
+    def test_detects_every_kind_of_private_key_block(self):
+        for kind in ("ENCRYPTED PRIVATE KEY", "PRIVATE KEY", "EC PRIVATE KEY", "PGP PRIVATE KEY BLOCK"):
+            with self.subTest(kind=kind):
+                self.assertIn("private-key-block", cs.scan_line("-----BEGIN " + kind + "-----"))
+        self.assertEqual(cs.scan_line("-----BEGIN " + "PUBLIC KEY-----"), [])
+
     def test_detects_hardcoded_credential_assignment(self):
         line = 'db_password = "hunter2hunter2hunter2"'  # secret-scan:allow
         self.assertIn("hardcoded-credential", cs.scan_line(line))
@@ -48,7 +54,8 @@ class ScanLineTests(unittest.TestCase):
 
 class FilenameTests(unittest.TestCase):
     def test_forbidden_names(self):
-        for name in [".env", ".env.production", "deploy/tls.key", "ca.pem", "terraform.tfstate", "kubeconfig"]:
+        for name in [".env", ".env.production", "deploy/tls.key", "ca.pem", "terraform.tfstate", "kubeconfig",
+                     "keys/id_ecdsa", "keys/id_dsa"]:
             with self.subTest(name=name):
                 self.assertTrue(cs.forbidden_name(name))
 
@@ -64,6 +71,13 @@ class DiffParsingTests(unittest.TestCase):
         findings = cs.scan_added(diff)
         self.assertEqual([f.rule for f in findings], ["github-token"])
         self.assertEqual(findings[0].where, "app.py")
+
+    def test_an_added_line_starting_with_plus_plus_is_scanned(self):
+        diff = (f"diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1,2 +1,3 @@\n ctx\n-gone\n"
+                f"+++ key = {FAKE_AWS}\n+x = 1\n\\ No newline at end of file\n"
+                f"diff --git a/b.py b/b.py\n--- a/b.py\n+++ b/b.py\n@@ -0,0 +1 @@\n+t = {FAKE_GH}\n")
+        self.assertEqual([(f.rule, f.where) for f in cs.scan_added(diff)],
+                         [("aws-access-key-id", "a.py"), ("github-token", "b.py")])
 
     def test_rendered_finding_never_prints_full_secret(self):
         rendered = cs.Finding("github-token", "a.py", "x = " + FAKE_GH).render()

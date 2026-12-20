@@ -13,6 +13,17 @@ spec:
   clusterResourceWhitelist:
     - group: ""
       kind: Namespace
+  # Only the kinds deploy/base holds. Without this list Argo CD syncs any namespaced kind, so a commit could add a
+  # Role and RoleBinding, a Secret or a pod-running Job to the namespace. tests/test_manifests.py keeps the two equal.
+  namespaceResourceWhitelist:
+    - group: apps
+      kind: Deployment
+    - group: ""
+      kind: Service
+    - group: networking.k8s.io
+      kind: NetworkPolicy
+    - group: policy
+      kind: PodDisruptionBudget
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application

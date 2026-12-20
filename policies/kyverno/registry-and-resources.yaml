@@ -1,5 +1,6 @@
-# Pods in the ai-gateway namespace run images from this project's registry, by a version tag or a digest, with CPU and
-# memory requests and limits. An image without a tag means :latest, so it is refused like :latest. Init and ephemeral
+# Pods in the ai-gateway namespace run this project's image, by a version tag or a digest, with CPU and memory requests
+# and limits. Only this repository: the signature policy checks this image alone, so any other image of the account
+# (ghcr.io/sunilmehta-si/other:1.0) would run unsigned. An image without a tag means :latest, so it is refused like :latest. Init and ephemeral
 # containers are held to the same registry, since they run code too; ephemeral containers cannot set resources.
 # A ValidatingPolicy (CEL): Kyverno 1.20 refuses and no longer runs the kyverno.io/v1 ClusterPolicy this replaced.
 apiVersion: policies.kyverno.io/v1
@@ -31,8 +32,10 @@ spec:
         variables.workloads.map(c, c.image) +
         (has(object.spec.ephemeralContainers) ? object.spec.ephemeralContainers.map(c, c.image) : [])
   validations:
-    - expression: "variables.images.all(i, i.startsWith('ghcr.io/sunilmehta-si/'))"
-      message: "Images must come from ghcr.io/sunilmehta-si/."
+    - expression: >-
+        variables.images.all(i, i.startsWith('ghcr.io/sunilmehta-si/ai-devsecops-cicd:') ||
+          i.startsWith('ghcr.io/sunilmehta-si/ai-devsecops-cicd@'))
+      message: "Images must be ghcr.io/sunilmehta-si/ai-devsecops-cicd, the image the signature policy verifies."
     - expression: >-
         variables.images.all(i, i.contains('@sha256:') ||
           (i.split('/')[i.split('/').size() - 1].contains(':') && !i.endsWith(':latest')))

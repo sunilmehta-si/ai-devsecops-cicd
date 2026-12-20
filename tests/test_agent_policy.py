@@ -25,6 +25,14 @@ class PolicyTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(PolicyDenied):
                 POLICY.resolve_path(path)
 
+    def test_every_kind_of_credential_file_is_blocked(self):
+        for path in [".ssh/config", ".ssh/known_hosts", "x/id_ed25519", "x/id_ecdsa", "x/id_dsa", "x/id_ed25519_sk",
+                     ".gnupg/private-keys-v1.d/a.key", ".netrc", ".docker/config.json", "web/.npmrc", ".pypirc"]:
+            with self.subTest(path=path), self.assertRaises(PolicyDenied):
+                POLICY.resolve_path(path)
+        self.assertEqual(POLICY.resolve_path("docs/ssh.md"), "/workspace/docs/ssh.md")
+        self.assertEqual(POLICY.resolve_path("docker/Dockerfile"), "/workspace/docker/Dockerfile")
+
     def test_protected_files_blocked_in_any_case(self):
         for path in [".ENV", "app/.Env.local", ".Git/config", "x/ID_RSA", ".AWS/credentials"]:
             with self.subTest(path=path), self.assertRaises(PolicyDenied):
@@ -35,6 +43,13 @@ class PolicyTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(PolicyDenied):
                 POLICY.resolve_path(path)
         self.assertEqual(POLICY.resolve_path("docs\\readme.md"), "/workspace/docs/readme.md")
+
+    def test_names_windows_reads_as_protected_files(self):
+        for path in ["x/id_rsa.", "x/ID_RSA. .", ".git./config", ".aws /credentials", "x/id_rsa::$DATA",
+                     ".git::$INDEX_ALLOCATION/config", ".env:stream"]:
+            with self.subTest(path=path), self.assertRaises(PolicyDenied):
+                POLICY.resolve_path(path)
+        self.assertEqual(POLICY.resolve_path("docs/notes..md"), "/workspace/docs/notes..md")
 
     def test_normal_paths_allowed(self):
         self.assertEqual(POLICY.resolve_path("docs/readme.md"), "/workspace/docs/readme.md")
@@ -56,6 +71,9 @@ class PolicyTests(unittest.TestCase):
     def test_malformed_calls(self):
         self.assertFalse(dispatch({"tool": 5}, POLICY)["ok"])
         self.assertFalse(dispatch({"tool": "read_file", "args": "x"}, POLICY)["ok"])
+        for call in (None, [], "read_file", ["read_file", {"path": ".env"}]):
+            with self.subTest(call=call):
+                self.assertEqual(dispatch(call, POLICY), {"ok": False, "error": "malformed tool call"})
 
 
 if __name__ == "__main__":

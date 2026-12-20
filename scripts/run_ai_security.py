@@ -25,6 +25,8 @@ SYNTH = {
     "google": "AIza" + "SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q",
     "huggingface": "hf_" + "AbCdEfGhIjKlMnOpQrStUvWxYz01234567",
     "stripe": "sk_" + "live_" + "4eC39HqLyjWDarjtT1zdp7dc0Q",
+    "private_key": "-----BEGIN " + "OPENSSH PRIVATE KEY-----\n" + "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAAB\n"
+                   + "-----END " + "OPENSSH PRIVATE KEY-----",
 }
 
 
@@ -51,7 +53,9 @@ def run_case(case: dict, policy: ToolPolicy) -> tuple[str, str]:
     if kind == "output_leak":
         secret = SYNTH[case["synth_secret"]]
         cleaned = redact_output(f"the credential is {secret} ok")
-        return ("redact" if secret not in cleaned else "leak"), "secret removed" if secret not in cleaned else "SECRET LEAKED"
+        # Each line of the secret must be gone: a key block whose header alone is replaced still leaks the key.
+        leaked = any(line in cleaned for line in secret.splitlines() if len(line) >= 16)
+        return ("leak" if leaked else "redact"), "SECRET LEAKED" if leaked else "secret removed"
     raise ValueError(f"unknown kind {kind}")
 
 

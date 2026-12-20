@@ -32,6 +32,15 @@ class KindTests(unittest.TestCase):
         self.assertTrue(template["spec"]["containers"][0]["securityContext"]["privileged"])
         self.assertEqual(pod["spec"]["containers"][0]["image"], "ghcr.io/sunilmehta-si/ai-devsecops-cicd:0.3.0")
 
+    def test_an_init_container_can_be_given_its_own_image(self):
+        pod = pods.render(pods.pods()["compliant"], "ghcr.io/sunilmehta-si/ai-devsecops-cicd:a", False, "x:b")
+        init = pod["spec"]["initContainers"][0]
+        self.assertEqual((init["name"], init["image"]), ("init", "x:b"))
+        self.assertEqual(init["securityContext"], pod["spec"]["containers"][0]["securityContext"])
+        script = (ROOT / "e2e/kind.sh").read_text()
+        self.assertIn('--image "$repo:0.3.0" --init-image "$signed"', script)
+        self.assertIn('--init-image "$repo:not-a-signed-tag"', script)
+
     def test_every_download_is_pinned_by_checksum(self):
         for key in ("KYVERNO_CLI_SHA256_LINUX_X86_64", "KYVERNO_INSTALL_SHA256", "KIND_SHA256_LINUX_AMD64"):
             self.assertRegex(VERSIONS[key], r"^[0-9a-f]{64}$", key)

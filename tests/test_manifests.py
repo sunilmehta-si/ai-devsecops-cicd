@@ -59,6 +59,19 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(budget["spec"]["selector"]["matchLabels"], labels)
         self.assertLess(budget["spec"]["maxUnavailable"], GOOD["spec"]["replicas"])
 
+    def test_argo_cd_may_sync_only_the_kinds_deploy_base_holds(self):
+        """An AppProject without namespaceResourceWhitelist permits every namespaced kind (Argo CD's
+        IsGroupKindNamePermitted: a nil list allows all)."""
+        base = ROOT / "deploy" / "base"
+        docs = [d for f in base.glob("*.yaml") if f.name != "kustomization.yaml" for d in yaml.safe_load_all(f.read_text()) if d]
+        kinds = {(d["apiVersion"].rpartition("/")[0], d["kind"]) for d in docs}
+        project = next(d for d in yaml.safe_load_all((ROOT / "deploy/argocd/application.yaml").read_text())
+                       if d["kind"] == "AppProject")["spec"]
+        allowed = {(r["group"], r["kind"]) for r in project["namespaceResourceWhitelist"]}
+        cluster = {(r["group"], r["kind"]) for r in project["clusterResourceWhitelist"]}
+        self.assertEqual(allowed | cluster, kinds)
+        self.assertEqual(cluster, {("", "Namespace")})
+
     def test_empty_directory_fails_closed(self):
         self.assertEqual(vm.main(["/nonexistent-dir"]), 1)
 

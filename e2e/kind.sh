@@ -4,7 +4,7 @@
 #      refuse, naming the policy; it admits the others, and anything outside the ai-gateway namespace.
 #   2. A Deployment that breaks a rule is refused when it is applied, not later when its pods cannot be made.
 #   3. The signature policy admits the gateway image that build-sign.yml signed on main, rewrites its tag to the
-#      digest it verified, and refuses an image it cannot verify.
+#      digest it verified, and refuses an image it cannot verify, in init and debug containers too.
 #   4. deploy/base starts under its restricted Pod Security level, and its network policy admits only namespaces
 #      labelled gateway-access=allowed.
 # It creates its own cluster and talks only to that cluster's context, never the current one.
@@ -84,6 +84,14 @@ for _ in $(seq 60); do
 done
 case "$out" in *verify-image-signature*) ;; *) fail "an image that cannot be verified was not refused by the signature policy: $out" ;; esac
 ok "an image the signature policy cannot verify is refused"
+# An init container is checked like the main one: signed, it starts; unsigned, the pod is refused. The two images
+# differ, so the init container's is not verified on the main container's account.
+python3 e2e/pods.py compliant --image "$repo:0.3.0" --init-image "$signed" | k apply --dry-run=server -f - > /dev/null \
+  || fail "a pod whose init container runs a signed image was refused"
+out=$(python3 e2e/pods.py compliant --image "$signed" --init-image "$repo:not-a-signed-tag" \
+  | k apply --dry-run=server -f - 2>&1) && fail "an init container with an image that cannot be verified was admitted"
+case "$out" in *verify-image-signature*) ;; *) fail "the unsigned init container was refused for another reason: $out" ;; esac
+ok "init containers are held to the signature too: signed admitted, unsigned refused"
 
 k kustomize deploy/base | sed "s#image: $repo:.*#image: $signed#" | k apply -f -
 k -n ai-gateway rollout status deployment/llm-gateway --timeout=180s
@@ -94,6 +102,24 @@ digest=$(curl -sSf -o /dev/null -D - -H "Authorization: Bearer $token" \
   | tr -d '\r' | sed -n 's/^docker-content-digest: //Ip')
 [ "$running" = "$signed@$digest" ] || fail "the image was not pinned to the digest in the registry ($digest): $running"
 ok "deploy/base runs the signed image, pinned to the digest that was verified ($running)"
+
+# Debugging a running pod adds an ephemeral container to it through the pods/ephemeralcontainers subresource. A
+# hardened one with a signed image is admitted; with an image that cannot be verified it is refused.
+pod=$(k -n ai-gateway get pods -l app.kubernetes.io/name=llm-gateway -o jsonpath='{.items[0].metadata.name}')
+debug() {  # debug IMAGE: asks, as a dry run, to add a debug container running IMAGE
+  k -n ai-gateway get pod "$pod" -o json | python3 -c '
+import json, sys
+pod = json.load(sys.stdin)
+first = pod["spec"]["containers"][0]
+pod["spec"].setdefault("ephemeralContainers", []).append(
+    {"name": "debugger", "image": sys.argv[1], "command": ["sleep", "60"], "securityContext": first["securityContext"]})
+print(json.dumps(pod))' "$1" > "$RUNNER_TEMP/debug.json"
+  k replace --raw "/api/v1/namespaces/ai-gateway/pods/$pod/ephemeralcontainers?dryRun=All" -f "$RUNNER_TEMP/debug.json" 2>&1
+}
+out=$(debug "$signed") || fail "a hardened debug container with the signed image was refused: $out"
+out=$(debug "$repo:not-a-signed-tag") && fail "a debug container with an image that cannot be verified was admitted"
+case "$out" in *verify-image-signature*) ;; *) fail "the unsigned debug container was refused for another reason: $out" ;; esac
+ok "a debug container is held to the signature too: signed admitted, unsigned refused"
 
 for ns in allowed stranger; do
   k create namespace "$ns"

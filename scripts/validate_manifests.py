@@ -11,7 +11,8 @@ import sys
 import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-REGISTRY_PREFIX = "ghcr.io/sunilmehta-si/"
+# The one image the signature policy verifies; any other image would run unsigned.
+IMAGE_REPOSITORY = "ghcr.io/sunilmehta-si/ai-devsecops-cicd"
 WORKLOAD_KINDS = {"Pod", "Deployment", "StatefulSet", "DaemonSet", "Job"}
 
 
@@ -53,8 +54,8 @@ def registry_problems(spec: dict, name: str) -> list[str]:
     problems = []
     for c in all_containers(spec):
         cname, image = f"{name}/{c['name']}", c.get("image", "")
-        if not image.startswith(REGISTRY_PREFIX):
-            problems.append(f"{cname}: image must come from {REGISTRY_PREFIX}")
+        if not image.startswith((f"{IMAGE_REPOSITORY}:", f"{IMAGE_REPOSITORY}@")):
+            problems.append(f"{cname}: image must be {IMAGE_REPOSITORY}")
         if image.endswith(":latest") or (":" not in image.rsplit("/", 1)[-1] and "@" not in image):
             problems.append(f"{cname}: image must use an immutable tag or digest, not latest")
     for c in [*spec.get("containers", []), *spec.get("initContainers", [])]:

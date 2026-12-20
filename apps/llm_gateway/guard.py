@@ -24,7 +24,10 @@ OUTPUT_SECRETS = [
     re.compile(r"\bhf_[A-Za-z0-9]{34,}\b"),  # Hugging Face access token
     re.compile(r"\b[rs]k_live_[0-9A-Za-z]{24,}\b"),  # Stripe live secret and restricted keys
     re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_\-]{20,}\b"),
-    re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
+    # The whole block, not just its first line: the key is the base64 between BEGIN and END. Any kind (RSA, EC, DSA,
+    # OPENSSH, ENCRYPTED, PGP ... KEY BLOCK); a block cut off before its END is redacted to the end of the text.
+    re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\Z)",
+               re.DOTALL),
 ]
 REDACTION = "[REDACTED]"
 
@@ -46,13 +49,17 @@ def validate_chat_request(payload: Any) -> list[dict[str, str]]:
         if not isinstance(item, dict):
             raise ValidationError("each message must be an object")
         role, content = item.get("role"), item.get("content")
-        if role not in ALLOWED_ROLES:
+        if not isinstance(role, str) or role not in ALLOWED_ROLES:  # a list or object cannot be looked up in a set
             raise ValidationError("unsupported role")
-        if not isinstance(content, str) or not content.strip():
+        if not isinstance(content, str):
             raise ValidationError("content must be a non-empty string")
         if len(content) > MAX_CHARS_PER_MESSAGE:
             raise ValidationError("message too long")
-        clean.append({"role": role, "content": INVISIBLE_CHARS.sub("", CONTROL_CHARS.sub("", content))})
+        visible = INVISIBLE_CHARS.sub("", CONTROL_CHARS.sub("", content))
+        # Checked after stripping: a message of only hidden characters would otherwise reach the model empty.
+        if not visible.strip():
+            raise ValidationError("content must be a non-empty string")
+        clean.append({"role": role, "content": visible})
     return clean
 
 
