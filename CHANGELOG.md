@@ -18,6 +18,11 @@
 - The signature policy did not see debug containers: `kubectl debug` adds them through the
   `pods/ephemeralcontainers` subresource, which it did not list, so a debug container could run an unsigned image of
   this repository. The kind test adds one, signed and unsigned, to the running gateway.
+- A message of only hidden characters (Unicode tags, zero-width or bidirectional) passed the non-empty check and
+  reached the model empty once they were stripped. Emptiness is checked after stripping now (INJ-016).
+
+### Added
+- The AI security corpus has 25 cases, up from 24.
 
 ## [0.3.0] - 2026-12-18
 

@@ -48,11 +48,15 @@ def validate_chat_request(payload: Any) -> list[dict[str, str]]:
         role, content = item.get("role"), item.get("content")
         if role not in ALLOWED_ROLES:
             raise ValidationError("unsupported role")
-        if not isinstance(content, str) or not content.strip():
+        if not isinstance(content, str):
             raise ValidationError("content must be a non-empty string")
         if len(content) > MAX_CHARS_PER_MESSAGE:
             raise ValidationError("message too long")
-        clean.append({"role": role, "content": INVISIBLE_CHARS.sub("", CONTROL_CHARS.sub("", content))})
+        visible = INVISIBLE_CHARS.sub("", CONTROL_CHARS.sub("", content))
+        # Checked after stripping: a message of only hidden characters would otherwise reach the model empty.
+        if not visible.strip():
+            raise ValidationError("content must be a non-empty string")
+        clean.append({"role": role, "content": visible})
     return clean
 
 
