@@ -15,6 +15,9 @@
   image no check looked at, so a pod with an init container of this image never started, signed or not. Init and
   ephemeral container images are verified too, and the kind test admits a signed init container and refuses an
   unsigned one.
+- The signature policy did not see debug containers: `kubectl debug` adds them through the
+  `pods/ephemeralcontainers` subresource, which it did not list, so a debug container could run an unsigned image of
+  this repository. The kind test adds one, signed and unsigned, to the running gateway.
 
 ## [0.3.0] - 2026-12-18
 

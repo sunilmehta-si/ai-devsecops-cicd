@@ -24,7 +24,9 @@ spec:
       - apiGroups: [""]
         apiVersions: [v1]
         operations: [CREATE, UPDATE]
-        resources: [pods]
+        # kubectl debug adds an ephemeral container through this subresource; a policy that lists only pods never
+        # sees it, so a debug container could run an image no one signed.
+        resources: [pods, pods/ephemeralcontainers]
   matchImageReferences:
     - glob: "ghcr.io/sunilmehta-si/ai-devsecops-cicd*"
   validationConfigurations:
