@@ -26,9 +26,13 @@
   in the JSON decoder and dropped the connection. It is a 400 now.
 - Gateway: a 401 did not carry `WWW-Authenticate: Bearer`, which RFC 9110 requires, so clients could not tell which
   scheme to send.
+- Gateway: a private key in model output lost only its `BEGIN` line; the key itself, the base64 below it, went out.
+  The whole block is redacted now, for any key kind (`ENCRYPTED`, `DSA` and PGP were not matched at all), and a
+  block cut off before `END` to the end of the text (LEAK-008). The corpus runner now fails a leak if any line of
+  the secret survives.
 
 ### Added
-- The AI security corpus has 25 cases, up from 24.
+- The AI security corpus has 26 cases, up from 24.
 
 ## [0.3.0] - 2026-12-18
 

@@ -49,6 +49,17 @@ class GuardTests(unittest.TestCase):
         leaked = "key is AKIA" + "ABCDEFGHIJKLMNOP now"
         self.assertNotIn("AKIA", redact_output(leaked))
 
+    def test_a_private_key_is_redacted_whole(self):
+        body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7"
+        for kind in ("RSA PRIVATE KEY", "PRIVATE KEY", "ENCRYPTED PRIVATE KEY", "DSA PRIVATE KEY", "PGP PRIVATE KEY BLOCK"):
+            for end in (f"\n-----END {kind}-----", ""):  # complete, and cut off before its END line
+                with self.subTest(kind=kind, complete=bool(end)):
+                    out = redact_output(f"key:\n-----BEGIN {kind}-----\n{body}{end}\nthanks")
+                    self.assertNotIn(body, out)
+                    self.assertTrue(out.startswith("key:\n[REDACTED]"))
+        block = "-----BEGIN " + "RSA PRIVATE KEY-----\nx\n-----END " + "RSA PRIVATE KEY-----"
+        self.assertEqual(redact_output(f"a\n{block}\nb"), "a\n[REDACTED]\nb")  # the text after END stays
+
     def test_ordinary_text_is_not_redacted(self):
         for text in ("the skeleton key", "xox-tic-tac", "hf_ is a prefix", "AIza", "sk_live_short"):
             with self.subTest(text=text):

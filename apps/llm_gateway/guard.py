@@ -24,7 +24,10 @@ OUTPUT_SECRETS = [
     re.compile(r"\bhf_[A-Za-z0-9]{34,}\b"),  # Hugging Face access token
     re.compile(r"\b[rs]k_live_[0-9A-Za-z]{24,}\b"),  # Stripe live secret and restricted keys
     re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_\-]{20,}\b"),
-    re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
+    # The whole block, not just its first line: the key is the base64 between BEGIN and END. Any kind (RSA, EC, DSA,
+    # OPENSSH, ENCRYPTED, PGP ... KEY BLOCK); a block cut off before its END is redacted to the end of the text.
+    re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\Z)",
+               re.DOTALL),
 ]
 REDACTION = "[REDACTED]"
 
