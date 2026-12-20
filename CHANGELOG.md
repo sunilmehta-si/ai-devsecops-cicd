@@ -36,6 +36,8 @@
 - Agent policy: Windows drops trailing dots and spaces from a name and reads `name::$DATA` as the file itself, so
   `id_rsa.`, `.git./config` and `id_rsa::$DATA` reached protected files. Names are compared as Windows reads them
   now.
+- Agent dispatcher: a tool call that was not a JSON object (a list, a string, null) raised AttributeError instead of
+  being refused as malformed.
 
 ### Added
 - The AI security corpus has 27 cases, up from 24.

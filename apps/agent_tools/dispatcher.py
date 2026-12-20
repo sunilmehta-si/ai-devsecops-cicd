@@ -7,6 +7,8 @@ from apps.agent_tools.policy import PolicyDenied, ToolPolicy
 
 
 def dispatch(call: dict[str, Any], policy: ToolPolicy, approved: bool = False) -> dict[str, Any]:
+    if not isinstance(call, dict):  # a model can emit any JSON value as a tool call
+        return {"ok": False, "error": "malformed tool call"}
     tool, args = call.get("tool"), call.get("args") or {}
     if not isinstance(tool, str) or not isinstance(args, dict):
         return {"ok": False, "error": "malformed tool call"}

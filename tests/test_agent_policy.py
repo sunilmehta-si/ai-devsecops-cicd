@@ -71,6 +71,9 @@ class PolicyTests(unittest.TestCase):
     def test_malformed_calls(self):
         self.assertFalse(dispatch({"tool": 5}, POLICY)["ok"])
         self.assertFalse(dispatch({"tool": "read_file", "args": "x"}, POLICY)["ok"])
+        for call in (None, [], "read_file", ["read_file", {"path": ".env"}]):
+            with self.subTest(call=call):
+                self.assertEqual(dispatch(call, POLICY), {"ok": False, "error": "malformed tool call"})
 
 
 if __name__ == "__main__":
