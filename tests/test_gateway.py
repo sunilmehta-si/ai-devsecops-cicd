@@ -136,6 +136,14 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.post({"messages": []}, key=None)[0], 401)
         self.assertEqual(self.post({"messages": []}, key="wrong")[0], 401)
 
+    def test_a_401_names_the_bearer_scheme(self):
+        req = urllib.request.Request(self.base + "/v1/chat/completions", data=b"{}", method="POST")
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            urllib.request.urlopen(req)
+        self.assertEqual(caught.exception.code, 401)
+        self.assertEqual(caught.exception.headers["WWW-Authenticate"], "Bearer")
+        caught.exception.close()
+
     def test_the_key_counts_only_as_a_bearer_token(self):
         body = b'{"messages": [{"role": "user", "content": "hi"}]}'
         for auth in (TEST_KEY, f"Basic {TEST_KEY}", f"Bearer{TEST_KEY}"):

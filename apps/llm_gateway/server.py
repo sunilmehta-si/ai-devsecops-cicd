@@ -26,9 +26,11 @@ def make_handler(api_key: str):
         timeout = READ_TIMEOUT_SECONDS
         sys_version = ""
 
-        def _send(self, status: int, body: dict) -> None:
+        def _send(self, status: int, body: dict, headers: dict[str, str] | None = None) -> None:
             data = json.dumps(body).encode()
             self.send_response(status)
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("X-Content-Type-Options", "nosniff")
@@ -51,7 +53,8 @@ def make_handler(api_key: str):
             if self.path != "/v1/chat/completions":
                 return self._send(404, {"error": "not found"})
             if not self._authorized():
-                return self._send(401, {"error": "unauthorized"})
+                # RFC 9110 15.5.2: a 401 must say which scheme the server accepts.
+                return self._send(401, {"error": "unauthorized"}, {"WWW-Authenticate": "Bearer"})
             try:
                 length = int(self.headers.get("Content-Length") or 0)
             except ValueError:

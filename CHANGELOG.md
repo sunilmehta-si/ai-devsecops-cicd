@@ -24,6 +24,8 @@
   all. It is a 400 "unsupported role" now.
 - Gateway: on Python 3.10 to 3.13, which the README supports, a body of deeply nested brackets raised RecursionError
   in the JSON decoder and dropped the connection. It is a 400 now.
+- Gateway: a 401 did not carry `WWW-Authenticate: Bearer`, which RFC 9110 requires, so clients could not tell which
+  scheme to send.
 
 ### Added
 - The AI security corpus has 25 cases, up from 24.
