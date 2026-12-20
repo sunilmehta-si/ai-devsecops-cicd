@@ -81,6 +81,14 @@ class PolicyTests(unittest.TestCase):
         other = "https://github.com/someone/ai-devsecops-cicd/.github/workflows/build-sign.yml@refs/heads/main"
         self.assertIsNone(re.match(identity["subjectRegExp"], other))
 
+    def test_the_signature_is_checked_for_every_kind_of_container(self):
+        """Kyverno's pod image groups (pkg/cel/compiler/images.go); required: true refuses any matched image left out."""
+        spec = POLICIES["verify-image-signature"]["spec"]
+        self.assertTrue(spec["validationConfigurations"]["required"])
+        expression = " ".join(v["expression"] for v in spec["validations"])
+        for group in ("containers", "initContainers", "ephemeralContainers"):
+            self.assertIn(f"images.{group}", expression)
+
 
 if __name__ == "__main__":
     unittest.main()

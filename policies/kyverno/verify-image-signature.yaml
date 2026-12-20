@@ -41,5 +41,10 @@ spec:
         ctlog:
           url: https://rekor.sigstore.dev
   validations:
-    - expression: "images.containers.map(image, verifyImageSignatures(image, [attestors.buildsign])).all(e, e > 0)"
-      message: "The image must be signed by this repository's build-sign workflow on main or a release tag."
+    # Init and ephemeral containers run code too. Kyverno groups a pod's images as containers, initContainers and
+    # ephemeralContainers; with required: true an image this expression skips is refused as unchecked, so a signed
+    # init container could never start either.
+    - expression: >-
+        (images.containers + images.initContainers + images.ephemeralContainers)
+          .map(image, verifyImageSignatures(image, [attestors.buildsign])).all(e, e > 0)
+      message: "Every image must be signed by this repository's build-sign workflow on main or a release tag."

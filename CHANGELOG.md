@@ -11,6 +11,10 @@
 - The registry policy admitted any image under `ghcr.io/sunilmehta-si/`, but the signature policy verifies only this
   repository's image, so an image from any other repository of the account ran unsigned. Only
   `ghcr.io/sunilmehta-si/ai-devsecops-cicd` is admitted now, in the policy and in the offline check.
+- The signature policy verified only the main containers' images. With `required: true` Kyverno refuses any matched
+  image no check looked at, so a pod with an init container of this image never started, signed or not. Init and
+  ephemeral container images are verified too, and the kind test admits a signed init container and refuses an
+  unsigned one.
 
 ## [0.3.0] - 2026-12-18
 
