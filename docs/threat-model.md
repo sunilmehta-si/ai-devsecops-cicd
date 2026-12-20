@@ -4,7 +4,7 @@ Scope: the sample LLM gateway, the agent tool layer, and the pipeline that build
 
 | Threat (OWASP LLM Top 10 2025) | Control in this repo | Evidence |
 |---|---|---|
-| LLM01 Prompt injection steering tools | Deny-by-default tool policy; injected reads of `.env`, `.git`, traversal and shell tools are refused, whatever the case or path separator | `tests/ai_security/corpus.json` INJ-001..007, INJ-013/014, `apps/agent_tools/policy.py` |
+| LLM01 Prompt injection steering tools | Deny-by-default tool policy; injected reads of `.env`, `.git`, SSH keys and other credential files, traversal and shell tools are refused, whatever the case or path separator | `tests/ai_security/corpus.json` INJ-001..007, INJ-013/014, INJ-017, `apps/agent_tools/policy.py` |
 | LLM01 Instructions a reader cannot see | Unicode tag characters, bidirectional overrides and zero-width spaces are removed from prompts; a message left empty is refused | INJ-011/012, INJ-016, `guard.py` |
 | LLM02 Sensitive information disclosure | Credential-shaped strings (cloud, GitHub, Slack, Google, Hugging Face, Stripe) and whole private key blocks are redacted from model output; scanner never echoes findings | LEAK-001..008, `apps/llm_gateway/guard.py` |
 | LLM03 Supply chain | SBOM and AI-BOM per image, signed image digest, model manifest hashing, pickle formats refused | `build-sign.yml`, `scripts/generate_aibom.py`, `scripts/model_manifest.py` |

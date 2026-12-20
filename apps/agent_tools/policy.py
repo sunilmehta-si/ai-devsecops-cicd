@@ -16,7 +16,12 @@ class ToolPolicy:
     allowed_tools: frozenset[str] = frozenset({"read_file", "http_get"})
     approval_required: frozenset[str] = frozenset({"write_file"})
     allowed_hosts: frozenset[str] = frozenset({"api.github.com"})
-    blocked_names: tuple[str, ...] = field(default=(".env", "id_rsa", "credentials", ".aws", ".kube", ".git"))
+    # Files and directories that hold credentials: SSH keys of every type (and the whole .ssh directory), GnuPG,
+    # netrc, Docker's registry logins (.docker/config.json), npm and PyPI upload tokens, cloud and cluster logins.
+    blocked_names: tuple[str, ...] = field(default=(
+        ".env", "credentials", ".aws", ".kube", ".git", ".ssh", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519",
+        "id_ecdsa_sk", "id_ed25519_sk", ".gnupg", ".netrc", ".docker", ".npmrc", ".pypirc",
+    ))
 
     def check_tool(self, tool: str, approved: bool = False) -> None:
         if tool in self.approval_required:

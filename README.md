@@ -48,7 +48,7 @@ Every pull request is also reviewed by [agentic-code-review-tool](https://github
 | Secret safety | `.gitignore`, `scripts/check_secrets.py`, `.githooks/pre-commit`, `SECURITY.md` |
 | Sample LLM gateway | `apps/llm_gateway/` (auth, validation, output redaction) |
 | Agent tool controls | `apps/agent_tools/` (deny-by-default policy, approval for writes, egress allowlist) |
-| AI security tests | `tests/ai_security/corpus.json`, `scripts/run_ai_security.py` (26 cases, includes benign controls) |
+| AI security tests | `tests/ai_security/corpus.json`, `scripts/run_ai_security.py` (27 cases, includes benign controls) |
 | Model supply chain | `models.yaml`, `scripts/generate_aibom.py` (CycloneDX 1.6), `scripts/model_manifest.py` |
 | CI/CD | `.github/workflows/` (five workflows, least-privilege tokens, keyless signing) |
 | Admission policy | `policies/kyverno/` (Kyverno 1.20 CEL policies), test pods in `policies/tests/`, offline mirror in `scripts/validate_manifests.py` |

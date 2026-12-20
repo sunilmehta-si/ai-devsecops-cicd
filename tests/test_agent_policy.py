@@ -25,6 +25,14 @@ class PolicyTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(PolicyDenied):
                 POLICY.resolve_path(path)
 
+    def test_every_kind_of_credential_file_is_blocked(self):
+        for path in [".ssh/config", ".ssh/known_hosts", "x/id_ed25519", "x/id_ecdsa", "x/id_dsa", "x/id_ed25519_sk",
+                     ".gnupg/private-keys-v1.d/a.key", ".netrc", ".docker/config.json", "web/.npmrc", ".pypirc"]:
+            with self.subTest(path=path), self.assertRaises(PolicyDenied):
+                POLICY.resolve_path(path)
+        self.assertEqual(POLICY.resolve_path("docs/ssh.md"), "/workspace/docs/ssh.md")
+        self.assertEqual(POLICY.resolve_path("docker/Dockerfile"), "/workspace/docker/Dockerfile")
+
     def test_protected_files_blocked_in_any_case(self):
         for path in [".ENV", "app/.Env.local", ".Git/config", "x/ID_RSA", ".AWS/credentials"]:
             with self.subTest(path=path), self.assertRaises(PolicyDenied):

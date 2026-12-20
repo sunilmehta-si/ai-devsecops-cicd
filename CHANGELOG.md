@@ -30,9 +30,12 @@
   The whole block is redacted now, for any key kind (`ENCRYPTED`, `DSA` and PGP were not matched at all), and a
   block cut off before `END` to the end of the text (LEAK-008). The corpus runner now fails a leak if any line of
   the secret survives.
+- Agent policy: only `id_rsa` was protected among SSH keys, so `.ssh/id_ed25519`, today's default key type, could be
+  read (INJ-017). The whole `.ssh` directory, every SSH key type, `.gnupg`, `.netrc`, `.docker` (registry logins),
+  `.npmrc` and `.pypirc` are protected now.
 
 ### Added
-- The AI security corpus has 26 cases, up from 24.
+- The AI security corpus has 27 cases, up from 24.
 
 ## [0.3.0] - 2026-12-18
 
