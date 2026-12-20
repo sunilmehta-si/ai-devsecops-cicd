@@ -30,7 +30,8 @@ RULES: list[tuple[str, re.Pattern[str]]] = [
     ("openai-api-key", re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_\-]{32,}\b")),
     ("stripe-live-key", re.compile(r"\b[sr]k_live_[A-Za-z0-9]{16,}\b")),
     ("huggingface-token", re.compile(r"\bhf_[A-Za-z0-9]{30,}\b")),
-    ("private-key-block", re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY")),
+    # Any kind: RSA, EC, DSA, OPENSSH, PGP, and PKCS#8's ENCRYPTED PRIVATE KEY, which the passphrase does not make safe.
+    ("private-key-block", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY")),
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
     (
         "hardcoded-credential",
@@ -44,7 +45,7 @@ RULES: list[tuple[str, re.Pattern[str]]] = [
 PLACEHOLDER = re.compile(r"(?i)(example|changeme|placeholder|dummy|your[_-]|<[^>]+>|\$\{|\$\(|x{4,}|\*{4,}|redacted)")
 
 FORBIDDEN_FILES = [
-    ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "id_rsa*", "id_ed25519*",
+    ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "id_rsa*", "id_ed25519*", "id_ecdsa*", "id_dsa*",
     "*.tfstate", "*.tfstate.*", "kubeconfig", "*.kubeconfig", "credentials.json", ".npmrc", ".pypirc", ".netrc",
 ]
 FORBIDDEN_ALLOW = {".env.example"}

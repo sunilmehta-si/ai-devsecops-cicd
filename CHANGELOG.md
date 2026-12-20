@@ -40,6 +40,8 @@
   being refused as malformed.
 - Secret scanner: in the staged and history modes an added line that itself began with `++` shows as `+++` in the
   diff and was taken for a file header, so it was never scanned. Hunks are read by their line counts now.
+- Secret scanner: an `ENCRYPTED PRIVATE KEY` block (PKCS#8, what `openssl genpkey` writes with a passphrase) was
+  not detected, nor were `id_ecdsa` and `id_dsa` key files.
 
 ### Added
 - The AI security corpus has 27 cases, up from 24.

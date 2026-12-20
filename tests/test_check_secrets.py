@@ -28,6 +28,12 @@ class ScanLineTests(unittest.TestCase):
             with self.subTest(label=label):
                 self.assertIn(label, cs.scan_line(f"value = {value}"))
 
+    def test_detects_every_kind_of_private_key_block(self):
+        for kind in ("ENCRYPTED PRIVATE KEY", "PRIVATE KEY", "EC PRIVATE KEY", "PGP PRIVATE KEY BLOCK"):
+            with self.subTest(kind=kind):
+                self.assertIn("private-key-block", cs.scan_line("-----BEGIN " + kind + "-----"))
+        self.assertEqual(cs.scan_line("-----BEGIN " + "PUBLIC KEY-----"), [])
+
     def test_detects_hardcoded_credential_assignment(self):
         line = 'db_password = "hunter2hunter2hunter2"'  # secret-scan:allow
         self.assertIn("hardcoded-credential", cs.scan_line(line))
@@ -48,7 +54,8 @@ class ScanLineTests(unittest.TestCase):
 
 class FilenameTests(unittest.TestCase):
     def test_forbidden_names(self):
-        for name in [".env", ".env.production", "deploy/tls.key", "ca.pem", "terraform.tfstate", "kubeconfig"]:
+        for name in [".env", ".env.production", "deploy/tls.key", "ca.pem", "terraform.tfstate", "kubeconfig",
+                     "keys/id_ecdsa", "keys/id_dsa"]:
             with self.subTest(name=name):
                 self.assertTrue(cs.forbidden_name(name))
 
