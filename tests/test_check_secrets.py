@@ -65,6 +65,13 @@ class DiffParsingTests(unittest.TestCase):
         self.assertEqual([f.rule for f in findings], ["github-token"])
         self.assertEqual(findings[0].where, "app.py")
 
+    def test_an_added_line_starting_with_plus_plus_is_scanned(self):
+        diff = (f"diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1,2 +1,3 @@\n ctx\n-gone\n"
+                f"+++ key = {FAKE_AWS}\n+x = 1\n\\ No newline at end of file\n"
+                f"diff --git a/b.py b/b.py\n--- a/b.py\n+++ b/b.py\n@@ -0,0 +1 @@\n+t = {FAKE_GH}\n")
+        self.assertEqual([(f.rule, f.where) for f in cs.scan_added(diff)],
+                         [("aws-access-key-id", "a.py"), ("github-token", "b.py")])
+
     def test_rendered_finding_never_prints_full_secret(self):
         rendered = cs.Finding("github-token", "a.py", "x = " + FAKE_GH).render()
         self.assertNotIn(FAKE_GH, rendered)

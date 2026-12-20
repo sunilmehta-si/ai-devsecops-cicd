@@ -38,6 +38,8 @@
   now.
 - Agent dispatcher: a tool call that was not a JSON object (a list, a string, null) raised AttributeError instead of
   being refused as malformed.
+- Secret scanner: in the staged and history modes an added line that itself began with `++` shows as `+++` in the
+  diff and was taken for a file header, so it was never scanned. Hunks are read by their line counts now.
 
 ### Added
 - The AI security corpus has 27 cases, up from 24.

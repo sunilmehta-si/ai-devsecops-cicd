@@ -86,10 +86,28 @@ def git(*args: str) -> str:
     return subprocess.run(["git", *args], check=True, capture_output=True, text=True, errors="replace").stdout
 
 
+HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
+
+
 def added_lines(diff: str) -> list[tuple[str, str]]:
+    """The lines a diff adds, with their file. Inside a hunk every line is content, counted by the hunk header, so an
+    added line that itself starts with "++" (it shows as "+++...") is scanned and not taken for a file header."""
     current, out = "?", []
+    old_left = new_left = 0
     for raw in diff.splitlines():
-        if raw.startswith("+++ b/"):
+        if old_left > 0 or new_left > 0:
+            if raw.startswith("+"):
+                out.append((current, raw[1:]))
+                new_left -= 1
+            elif raw.startswith("-"):
+                old_left -= 1
+            elif not raw.startswith("\\"):  # a context line; "\ No newline at end of file" counts for neither side
+                old_left, new_left = old_left - 1, new_left - 1
+            continue
+        hunk = HUNK.match(raw)
+        if hunk:
+            old_left, new_left = int(hunk.group(1) or 1), int(hunk.group(2) or 1)
+        elif raw.startswith("+++ b/"):
             current = raw[6:]
         elif raw.startswith("+") and not raw.startswith("+++"):
             out.append((current, raw[1:]))
