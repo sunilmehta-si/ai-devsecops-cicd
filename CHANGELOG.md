@@ -22,6 +22,8 @@
   reached the model empty once they were stripped. Emptiness is checked after stripping now (INJ-016).
 - Gateway: a role sent as a list or an object raised a TypeError in the handler, and the client got no response at
   all. It is a 400 "unsupported role" now.
+- Gateway: on Python 3.10 to 3.13, which the README supports, a body of deeply nested brackets raised RecursionError
+  in the JSON decoder and dropped the connection. It is a 400 now.
 
 ### Added
 - The AI security corpus has 25 cases, up from 24.

@@ -115,6 +115,12 @@ class ServerTests(unittest.TestCase):
             httpd.shutdown()
             httpd.server_close()
 
+    def test_a_body_nested_too_deeply_is_a_bad_request(self):
+        # Python 3.10-3.13 raise RecursionError decoding this; 3.14 decodes it, and it is not an object. Either way 400.
+        status, body = self.raw(self.chat(b"[" * 30000 + b"]" * 30000))
+        self.assertEqual(status, 400)
+        self.assertIn(json.loads(body)["error"], ("body is nested too deeply", "body must be a JSON object"))
+
     def test_a_role_that_is_not_a_string_is_a_bad_request(self):
         for role in ("[]", "{}", '["user"]'):
             with self.subTest(role=role):

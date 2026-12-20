@@ -62,6 +62,8 @@ def make_handler(api_key: str):
                 messages = validate_chat_request(json.loads(self.rfile.read(length)))
             except UnicodeDecodeError:
                 return self._send(400, {"error": "body must be UTF-8 JSON"})
+            except RecursionError:  # Python 3.10-3.13 recurse per "[", so a 60 KB body overflows the stack
+                return self._send(400, {"error": "body is nested too deeply"})
             except (json.JSONDecodeError, ValidationError) as exc:
                 return self._send(400, {"error": str(exc)})
             reply = redact_output(mock_model(messages))
