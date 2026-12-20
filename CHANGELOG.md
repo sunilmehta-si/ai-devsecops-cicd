@@ -42,6 +42,9 @@
   diff and was taken for a file header, so it was never scanned. Hunks are read by their line counts now.
 - Secret scanner: an `ENCRYPTED PRIVATE KEY` block (PKCS#8, what `openssl genpkey` writes with a passphrase) was
   not detected, nor were `id_ecdsa` and `id_dsa` key files.
+- Argo CD: the AppProject set no `namespaceResourceWhitelist`, which Argo CD reads as every namespaced kind, so a
+  commit to `deploy/base` could add a RoleBinding, a Secret or a Job. It allows only the kinds `deploy/base` holds
+  now, and a test keeps the two equal.
 
 ### Added
 - The AI security corpus has 27 cases, up from 24.
