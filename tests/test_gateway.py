@@ -108,6 +108,13 @@ class ServerTests(unittest.TestCase):
         status, body = self.raw(self.chat(b"{}", length="ten"))
         self.assertEqual((status, json.loads(body)), (400, {"error": "invalid Content-Length"}))
 
+    def test_a_body_without_a_length_needs_one(self):
+        chunked = (b"POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nConnection: close\r\n"
+                   + f"Authorization: Bearer {TEST_KEY}\r\nTransfer-Encoding: chunked\r\n\r\n".encode()
+                   + b"2\r\n{}\r\n0\r\n\r\n")
+        status, body = self.raw(chunked)
+        self.assertEqual((status, json.loads(body)), (411, {"error": "Content-Length required"}))
+
     def test_a_body_that_is_not_utf8_is_a_bad_request(self):
         status, body = self.raw(self.chat(b'{"messages": "\xff\xfe"}'))
         self.assertEqual((status, json.loads(body)), (400, {"error": "body must be UTF-8 JSON"}))

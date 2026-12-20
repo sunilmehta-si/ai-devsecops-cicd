@@ -55,8 +55,10 @@ def make_handler(api_key: str):
             if not self._authorized():
                 # RFC 9110 15.5.2: a 401 must say which scheme the server accepts.
                 return self._send(401, {"error": "unauthorized"}, {"WWW-Authenticate": "Bearer"})
+            if self.headers.get("Content-Length") is None:  # a chunked body, say: this server reads by length only
+                return self._send(411, {"error": "Content-Length required"})
             try:
-                length = int(self.headers.get("Content-Length") or 0)
+                length = int(self.headers["Content-Length"])
             except ValueError:
                 return self._send(400, {"error": "invalid Content-Length"})
             if length <= 0 or length > MAX_BODY_BYTES:

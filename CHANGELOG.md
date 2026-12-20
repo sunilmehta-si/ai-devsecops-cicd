@@ -45,6 +45,8 @@
 - Argo CD: the AppProject set no `namespaceResourceWhitelist`, which Argo CD reads as every namespaced kind, so a
   commit to `deploy/base` could add a RoleBinding, a Secret or a Job. It allows only the kinds `deploy/base` holds
   now, and a test keeps the two equal.
+- Gateway: a chunked body, sent without `Content-Length`, was answered 413 "invalid body size". It is a 411
+  "Content-Length required" now, which says what to change.
 
 ### Added
 - The AI security corpus has 27 cases, up from 24.
