@@ -46,7 +46,7 @@ def validate_chat_request(payload: Any) -> list[dict[str, str]]:
         if not isinstance(item, dict):
             raise ValidationError("each message must be an object")
         role, content = item.get("role"), item.get("content")
-        if role not in ALLOWED_ROLES:
+        if not isinstance(role, str) or role not in ALLOWED_ROLES:  # a list or object cannot be looked up in a set
             raise ValidationError("unsupported role")
         if not isinstance(content, str):
             raise ValidationError("content must be a non-empty string")

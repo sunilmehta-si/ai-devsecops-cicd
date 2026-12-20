@@ -115,6 +115,13 @@ class ServerTests(unittest.TestCase):
             httpd.shutdown()
             httpd.server_close()
 
+    def test_a_role_that_is_not_a_string_is_a_bad_request(self):
+        for role in ("[]", "{}", '["user"]'):
+            with self.subTest(role=role):
+                body = b'{"messages": [{"role": ' + role.encode() + b', "content": "hi"}]}'
+                status, reply = self.raw(self.chat(body))
+                self.assertEqual((status, json.loads(reply)), (400, {"error": "unsupported role"}))
+
     def test_health(self):
         with urllib.request.urlopen(self.base + "/healthz") as resp:
             self.assertEqual(json.load(resp), {"status": "ok"})

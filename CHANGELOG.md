@@ -20,6 +20,8 @@
   this repository. The kind test adds one, signed and unsigned, to the running gateway.
 - A message of only hidden characters (Unicode tags, zero-width or bidirectional) passed the non-empty check and
   reached the model empty once they were stripped. Emptiness is checked after stripping now (INJ-016).
+- Gateway: a role sent as a list or an object raised a TypeError in the handler, and the client got no response at
+  all. It is a 400 "unsupported role" now.
 
 ### Added
 - The AI security corpus has 25 cases, up from 24.
