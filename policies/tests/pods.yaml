@@ -458,6 +458,70 @@ spec:
 apiVersion: v1
 kind: Pod
 metadata:
+  name: another-image-of-this-account
+  namespace: ai-gateway
+  annotations:
+    expect.policies.test/pod-hardening: pass
+    expect.policies.test/registry-and-resources: fail
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+  - name: gateway
+    image: ghcr.io/sunilmehta-si/llm-semantic-cache:0.3.1
+    securityContext:
+      privileged: false
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop:
+        - ALL
+    resources:
+      requests:
+        cpu: 100m
+        memory: 64Mi
+      limits:
+        cpu: 500m
+        memory: 128Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: lookalike-repository
+  namespace: ai-gateway
+  annotations:
+    expect.policies.test/pod-hardening: pass
+    expect.policies.test/registry-and-resources: fail
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+  - name: gateway
+    image: ghcr.io/sunilmehta-si/ai-devsecops-cicd-evil:1.0
+    securityContext:
+      privileged: false
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop:
+        - ALL
+    resources:
+      requests:
+        cpu: 100m
+        memory: 64Mi
+      limits:
+        cpu: 500m
+        memory: 128Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
   name: latest-tag
   namespace: ai-gateway
   annotations:

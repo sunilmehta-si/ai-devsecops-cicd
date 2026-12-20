@@ -8,6 +8,9 @@
   the SBOM is still attached to the image as a signed attestation.
 - A release tag rebuilt the image and moved main's commit tag to it, so a failed tag build left that tag on an
   unsigned image. A release tag now pushes only `X.Y.Z`, and the scan and the SBOM read the pushed image by digest.
+- The registry policy admitted any image under `ghcr.io/sunilmehta-si/`, but the signature policy verifies only this
+  repository's image, so an image from any other repository of the account ran unsigned. Only
+  `ghcr.io/sunilmehta-si/ai-devsecops-cicd` is admitted now, in the policy and in the offline check.
 
 ## [0.3.0] - 2026-12-18
 

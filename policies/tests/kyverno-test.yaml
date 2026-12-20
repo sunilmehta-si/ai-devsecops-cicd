@@ -19,6 +19,8 @@ results:
   - by-digest
   - other-registry
   - lookalike-registry
+  - another-image-of-this-account
+  - lookalike-repository
   - latest-tag
   - no-tag
   - no-limits
@@ -72,6 +74,8 @@ results:
   resources:
   - other-registry
   - lookalike-registry
+  - another-image-of-this-account
+  - lookalike-repository
   - latest-tag
   - no-tag
   - no-limits
