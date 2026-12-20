@@ -33,6 +33,9 @@
 - Agent policy: only `id_rsa` was protected among SSH keys, so `.ssh/id_ed25519`, today's default key type, could be
   read (INJ-017). The whole `.ssh` directory, every SSH key type, `.gnupg`, `.netrc`, `.docker` (registry logins),
   `.npmrc` and `.pypirc` are protected now.
+- Agent policy: Windows drops trailing dots and spaces from a name and reads `name::$DATA` as the file itself, so
+  `id_rsa.`, `.git./config` and `id_rsa::$DATA` reached protected files. Names are compared as Windows reads them
+  now.
 
 ### Added
 - The AI security corpus has 27 cases, up from 24.

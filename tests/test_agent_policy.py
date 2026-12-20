@@ -44,6 +44,13 @@ class PolicyTests(unittest.TestCase):
                 POLICY.resolve_path(path)
         self.assertEqual(POLICY.resolve_path("docs\\readme.md"), "/workspace/docs/readme.md")
 
+    def test_names_windows_reads_as_protected_files(self):
+        for path in ["x/id_rsa.", "x/ID_RSA. .", ".git./config", ".aws /credentials", "x/id_rsa::$DATA",
+                     ".git::$INDEX_ALLOCATION/config", ".env:stream"]:
+            with self.subTest(path=path), self.assertRaises(PolicyDenied):
+                POLICY.resolve_path(path)
+        self.assertEqual(POLICY.resolve_path("docs/notes..md"), "/workspace/docs/notes..md")
+
     def test_normal_paths_allowed(self):
         self.assertEqual(POLICY.resolve_path("docs/readme.md"), "/workspace/docs/readme.md")
         self.assertEqual(POLICY.resolve_path("docs/../src/a.py"), "/workspace/src/a.py")

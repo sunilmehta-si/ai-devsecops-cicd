@@ -47,9 +47,12 @@ class ToolPolicy:
         resolved = PurePosixPath("/", *parts)
         if resolved != root and root not in resolved.parents:
             raise PolicyDenied("path escapes the workspace")
-        # macOS and Windows file systems ignore case by default, so ".ENV" opens ".env".
+        # macOS and Windows file systems ignore case by default, so ".ENV" opens ".env". Windows also drops trailing
+        # dots and spaces from a name, and "name::$DATA" opens the file's main stream, so "id_rsa." and
+        # ".git::$INDEX_ALLOCATION" name protected files too.
         blocked = {name.lower() for name in self.blocked_names}
-        if any(part.lower() in blocked or part.lower().startswith(".env") for part in resolved.parts):
+        names = [part.split(":", 1)[0].rstrip(". ").lower() or part for part in resolved.parts]
+        if any(name in blocked or name.startswith(".env") for name in names):
             raise PolicyDenied("path targets a protected file")
         return str(resolved)
 
