@@ -14,7 +14,7 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 UNSAFE_SERIALIZATION = {"pickle", "pt", "bin", "joblib"}
-TRUSTED_SOURCES = ("first-party", "huggingface.co/")
+FIRST_PARTY, TRUSTED_HOSTS = "first-party", ("huggingface.co/",)
 
 
 def sha256_of(path: pathlib.Path) -> str:
@@ -27,7 +27,7 @@ def validate(entry: dict) -> list[str]:
         if not entry.get(key):
             problems.append(f"{ident}: missing {key}")
     source = str(entry.get("source", ""))
-    if source and not source.startswith(TRUSTED_SOURCES):
+    if source and source != FIRST_PARTY and not source.startswith(TRUSTED_HOSTS):
         problems.append(f"{ident}: source {source!r} is not in the trusted list")
     if entry.get("serialization") in UNSAFE_SERIALIZATION:
         problems.append(f"{ident}: unsafe serialization {entry['serialization']!r}; use safetensors or gguf")

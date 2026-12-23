@@ -25,6 +25,12 @@ class ValidationTests(unittest.TestCase):
         bad = {**GOOD, "source": "downloads.example/model.bin"}
         self.assertTrue(any("trusted" in p for p in aibom.validate(bad)))
 
+    def test_a_source_that_only_starts_like_first_party_is_rejected(self):
+        for source in ("first-party-models.example/m", "first-partyish", "huggingface.co.evil.example/m"):
+            with self.subTest(source=source):
+                self.assertTrue(any("trusted" in p for p in aibom.validate({**GOOD, "source": source})))
+        self.assertEqual(aibom.validate({**GOOD, "source": "first-party"}), [])
+
     def test_pickle_serialization_rejected(self):
         bad = {**GOOD, "serialization": "pickle"}
         self.assertTrue(any("unsafe serialization" in p for p in aibom.validate(bad)))
