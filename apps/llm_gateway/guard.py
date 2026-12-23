@@ -14,16 +14,17 @@ CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 # non-joiner are kept: Indic and Persian scripts and emoji sequences need them.
 INVISIBLE_CHARS = re.compile("[\u200b\u2060-\u2064\ufeff\u202a-\u202e\u2066-\u2069\U000e0000-\U000e007f]")
 
-# Output redaction: credentials must never leave the gateway, even if a model emits one.
+# Output redaction: credentials must never leave the gateway, even if a model emits one. re.ASCII, so \b sees a word
+# boundary between a Chinese or Japanese character and the key that follows it without a space.
 OUTPUT_SECRETS = [
-    re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
-    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b"),
-    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{80,}\b"),  # GitHub fine-grained personal access token
-    re.compile(r"\bxox[abpors]-[A-Za-z0-9-]{10,}"),  # Slack bot, user and app tokens
-    re.compile(r"\bAIza[0-9A-Za-z_\-]{35}"),  # Google API key
-    re.compile(r"\bhf_[A-Za-z0-9]{34,}\b"),  # Hugging Face access token
-    re.compile(r"\b[rs]k_live_[0-9A-Za-z]{24,}\b"),  # Stripe live secret and restricted keys
-    re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_\-]{20,}\b"),
+    re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b", re.ASCII),
+    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b", re.ASCII),
+    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{80,}\b", re.ASCII),  # GitHub fine-grained personal access token
+    re.compile(r"\bxox[abpors]-[A-Za-z0-9-]{10,}", re.ASCII),  # Slack bot, user and app tokens
+    re.compile(r"\bAIza[0-9A-Za-z_\-]{35}", re.ASCII),  # Google API key
+    re.compile(r"\bhf_[A-Za-z0-9]{34,}\b", re.ASCII),  # Hugging Face access token
+    re.compile(r"\b[rs]k_live_[0-9A-Za-z]{24,}\b", re.ASCII),  # Stripe live secret and restricted keys
+    re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_\-]{20,}\b", re.ASCII),
     # The whole block, not just its first line: the key is the base64 between BEGIN and END. Any kind (RSA, EC, DSA,
     # OPENSSH, ENCRYPTED, PGP ... KEY BLOCK); a block cut off before its END is redacted to the end of the text.
     re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\Z)",

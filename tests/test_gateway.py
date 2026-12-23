@@ -49,6 +49,15 @@ class GuardTests(unittest.TestCase):
         leaked = "key is AKIA" + "ABCDEFGHIJKLMNOP now"
         self.assertNotIn("AKIA", redact_output(leaked))
 
+    def test_redacts_a_credential_that_follows_text_without_a_space(self):
+        """Chinese and Japanese put no space before a word, and their characters are word characters to \\b."""
+        secrets = ["AKIA" + "ABCDEFGHIJKLMNOP", "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8", "sk-" + "a1B2c3D4" * 4,
+                   "hf_" + "AbCdEfGhIjKlMnOpQrStUvWxYz01234567", "xoxb-" + "1234567890-abcdefghij"]
+        for secret in secrets:
+            for text in ("\u5bc6\u94a5\u662f%s\u3002", "\u30ad\u30fc\u306f%s\u3067\u3059", "cl\u00e9%s"):
+                with self.subTest(prefix=secret[:4], text=text):
+                    self.assertEqual(redact_output(text % secret), text % "[REDACTED]")
+
     def test_a_private_key_is_redacted_whole(self):
         body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7"
         for kind in ("RSA PRIVATE KEY", "PRIVATE KEY", "ENCRYPTED PRIVATE KEY", "DSA PRIVATE KEY", "PGP PRIVATE KEY BLOCK"):
