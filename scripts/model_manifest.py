@@ -27,7 +27,15 @@ def files_in(root: pathlib.Path) -> list[pathlib.Path]:
     return sorted(p for p in root.rglob("*") if p.is_file() and p != root / "MANIFEST.json")
 
 
+def linked_directories(root: pathlib.Path) -> list[str]:
+    """Links to directories. A loader opens the files behind one, but rglob does not go into it, so they have no hash."""
+    return sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_symlink() and p.is_dir())
+
+
 def create(root: pathlib.Path) -> dict:
+    linked = linked_directories(root)
+    if linked:
+        raise ValueError(f"linked directories refused, their files would not be covered: {', '.join(linked)}")
     unsafe = [p.name for p in files_in(root) if p.suffix.lower() in UNSAFE_SUFFIXES]
     if unsafe:
         raise ValueError(f"unsafe serialization formats refused: {', '.join(unsafe)}")
@@ -39,6 +47,7 @@ def verify(root: pathlib.Path, manifest: dict) -> list[str]:
     problems = [f"modified: {n}" for n in expected if n in actual and actual[n] != expected[n]]
     problems += [f"missing: {n}" for n in expected if n not in actual]
     problems += [f"unexpected: {n}" for n in actual if n not in expected]
+    problems += [f"linked directory, not covered: {n}" for n in linked_directories(root)]
     return sorted(problems)
 
 
