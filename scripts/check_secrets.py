@@ -84,7 +84,14 @@ def forbidden_name(path: str) -> bool:
 
 
 def git(*args: str) -> str:
-    return subprocess.run(["git", *args], check=True, capture_output=True, text=True, errors="replace").stdout
+    # quotePath off: git otherwise prints a name outside ASCII as "cl\303\251.pem", quotes included, which is no file.
+    return subprocess.run(["git", "-c", "core.quotePath=false", *args], check=True, capture_output=True,
+                          encoding="utf-8", errors="replace").stdout
+
+
+def names(*args: str) -> list[str]:
+    """The file names a git command lists; with -z they are separated by NUL and never quoted, whatever they hold."""
+    return [name for name in git(*args, "-z").split("\0") if name]
 
 
 HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
@@ -109,7 +116,7 @@ def added_lines(diff: str) -> list[tuple[str, str]]:
         if hunk:
             old_left, new_left = int(hunk.group(1) or 1), int(hunk.group(2) or 1)
         elif raw.startswith("+++ b/"):
-            current = raw[6:]
+            current = raw[6:].rstrip("\t")  # git ends a name that holds a space with a tab
         elif raw.startswith("+") and not raw.startswith("+++"):
             out.append((current, raw[1:]))
     return out
@@ -124,13 +131,13 @@ def scan_added(diff: str, label: str = "") -> list[Finding]:
 
 
 def run_staged() -> list[Finding]:
-    findings = [Finding("forbidden-file", p, p) for p in git("diff", "--cached", "--name-only", "--diff-filter=ACMR").split() if forbidden_name(p)]
+    findings = [Finding("forbidden-file", p, p) for p in names("diff", "--cached", "--name-only", "--diff-filter=ACMR") if forbidden_name(p)]
     return findings + scan_added(git("diff", "--cached", "-U0", "--no-color"))
 
 
 def run_all() -> list[Finding]:
     findings = []
-    for path in git("ls-files").splitlines():
+    for path in names("ls-files"):
         if forbidden_name(path):
             findings.append(Finding("forbidden-file", path, path))
         try:
@@ -146,7 +153,7 @@ def run_history() -> list[Finding]:
     findings = []
     for commit in git("rev-list", "--all").split():
         short = commit[:8]
-        for path in git("show", "--name-only", "--format=", commit).split():
+        for path in names("show", "--name-only", "--format=", commit):
             if forbidden_name(path):
                 findings.append(Finding("forbidden-file", f"{short}:{path}", path))
         findings += scan_added(git("show", "-U0", "--no-color", "--format=", commit), f"{short}:")
