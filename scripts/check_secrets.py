@@ -86,8 +86,9 @@ def forbidden_name(path: str) -> bool:
 
 def git(*args: str) -> str:
     # quotePath off: git otherwise prints a name outside ASCII as "cl\303\251.pem", quotes included, which is no file.
-    return subprocess.run(["git", "-c", "core.quotePath=false", *args], check=True, capture_output=True,
-                          encoding="utf-8", errors="replace").stdout
+    # Decoded here, not by subprocess, whose text mode turns a carriage return inside a line into a line end.
+    out = subprocess.run(["git", "-c", "core.quotePath=false", *args], check=True, capture_output=True).stdout
+    return out.decode("utf-8", "replace")
 
 
 def names(*args: str) -> list[str]:
@@ -106,7 +107,7 @@ def added_lines(diff: str) -> list[tuple[str, str]]:
     added line that itself starts with "++" (it shows as "+++...") is scanned and not taken for a file header."""
     current, out = "?", []
     old_left = new_left = 0
-    for raw in diff.splitlines():
+    for raw in diff.split("\n"):  # not splitlines(), which also ends a line at a form feed or U+2028 inside it
         if old_left > 0 or new_left > 0:
             if raw.startswith("+"):
                 out.append((current, raw[1:]))

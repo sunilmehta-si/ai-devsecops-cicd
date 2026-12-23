@@ -83,6 +83,14 @@ class DiffParsingTests(unittest.TestCase):
         self.assertEqual([(f.rule, f.where) for f in cs.scan_added(diff)],
                          [("aws-access-key-id", "a.py"), ("github-token", "b.py")])
 
+    def test_only_a_newline_ends_a_line_of_a_diff(self):
+        """str.splitlines also splits at a form feed, a lone carriage return and U+2028, which git keeps in the line."""
+        for char in ("\f", "\r", "\v", "\x1c", "\x85", "\u2028"):
+            with self.subTest(char=ascii(char)):
+                diff = (f"diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -0,0 +1,2 @@\n+x{char}k = {FAKE_AWS}\n"
+                        f"+++ t = {FAKE_GH}\n")
+                self.assertEqual([f.rule for f in cs.scan_added(diff)], ["aws-access-key-id", "github-token"])
+
     def test_rendered_finding_never_prints_full_secret(self):
         rendered = cs.Finding("github-token", "a.py", "x = " + FAKE_GH).render()
         self.assertNotIn(FAKE_GH, rendered)
@@ -147,6 +155,13 @@ class RepositoryTests(unittest.TestCase):
         for mode in found:
             with self.subTest(mode=mode):
                 self.assertEqual([where.split(":")[0] for _, where in found[mode]], ["a.lock", "utf16.txt"])
+
+    def test_a_line_with_a_page_break_or_a_lone_carriage_return_is_scanned(self):
+        """Through git itself: Python's text mode would turn the carriage return into a newline before the parser."""
+        found = self.scan({"a.txt": f"x\rk = {FAKE_AWS}\n".encode(), "b.txt": f"x\fk = {FAKE_AWS}\n".encode()})
+        for mode in found:
+            with self.subTest(mode=mode):
+                self.assertEqual([where.split(":")[0] for _, where in found[mode]], ["a.txt", "b.txt"])
 
     def test_a_file_that_is_not_utf8_is_scanned(self):
         found = self.scan({"legacy.ini": b"; caf\xe9\nkey = " + FAKE_AWS.encode() + b"\n"})
