@@ -1,6 +1,10 @@
+import contextlib
 import importlib.util
+import io
+import json
 import pathlib
 import sys
+import tempfile
 import unittest
 
 path = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "generate_aibom.py"
@@ -46,6 +50,23 @@ class ValidationTests(unittest.TestCase):
     def test_missing_license_rejected(self):
         bad = {k: v for k, v in GOOD.items() if k != "license"}
         self.assertTrue(any("license" in p for p in aibom.validate(bad)))
+
+
+class PathTests(unittest.TestCase):
+    def test_a_path_that_is_not_a_file_of_the_repository_is_a_problem(self):
+        for value in (None, "", 5, "apps", "apps/no-such-model.bin", "../outside.bin", __file__ + "/../../../..", "/etc/hosts"):
+            with self.subTest(path=value):
+                problems = aibom.validate({**GOOD, "source": "first-party", "path": value})
+                self.assertEqual(problems, [f"m: path {value!r} is not a file in this repository"])
+
+    def test_the_command_reports_it_and_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            inventory, out = pathlib.Path(tmp, "models.yaml"), pathlib.Path(tmp, "bom.json")
+            inventory.write_text(json.dumps({"models": [{**GOOD, "path": "apps/moved.py"}]}))
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(aibom.main(["--inventory", str(inventory), "--output", str(out)]), 1)
+            self.assertIn("m: path 'apps/moved.py' is not a file in this repository", err.getvalue())
+            self.assertFalse(out.exists())
 
 
 class BomTests(unittest.TestCase):

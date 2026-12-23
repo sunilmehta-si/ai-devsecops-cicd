@@ -22,6 +22,13 @@ def sha256_of(path: pathlib.Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def in_repository(path) -> bool:
+    if not isinstance(path, str) or not path:
+        return False
+    file = (ROOT / path).resolve()  # after any ".." and symlink
+    return file.is_file() and ROOT in file.parents
+
+
 def validate(entry: dict) -> list[str]:
     problems, ident = [], entry.get("id", "<missing id>")
     for key in ("id", "name", "version", "source", "license", "serialization"):
@@ -32,7 +39,10 @@ def validate(entry: dict) -> list[str]:
         problems.append(f"{ident}: source {source!r} is not in the trusted list")
     if str(entry.get("serialization")).lower().removeprefix(".") in UNSAFE_SERIALIZATION:
         problems.append(f"{ident}: unsafe serialization {entry['serialization']!r}; use safetensors or gguf")
-    if "path" not in entry and not SHA256.match(str(entry.get("sha256", ""))):
+    if "path" in entry:
+        if not in_repository(entry["path"]):
+            problems.append(f"{ident}: path {entry['path']!r} is not a file in this repository")
+    elif not SHA256.match(str(entry.get("sha256", ""))):
         problems.append(f"{ident}: external models must pin a 64-character sha256")
     return problems
 
