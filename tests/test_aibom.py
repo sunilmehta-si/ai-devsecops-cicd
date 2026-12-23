@@ -31,6 +31,14 @@ class ValidationTests(unittest.TestCase):
                 self.assertTrue(any("trusted" in p for p in aibom.validate({**GOOD, "source": source})))
         self.assertEqual(aibom.validate({**GOOD, "source": "first-party"}), [])
 
+    def test_the_pickle_formats_the_model_manifest_refuses_are_rejected_in_any_spelling(self):
+        manifest = importlib.util.spec_from_file_location("model_manifest", path.with_name("model_manifest.py"))
+        module = importlib.util.module_from_spec(manifest)
+        manifest.loader.exec_module(module)
+        for name in [*module.UNSAFE_SUFFIXES, *(s.lstrip(".").upper() for s in module.UNSAFE_SUFFIXES), "Pickle"]:
+            with self.subTest(serialization=name):
+                self.assertTrue(any("unsafe serialization" in p for p in aibom.validate({**GOOD, "serialization": name})))
+
     def test_pickle_serialization_rejected(self):
         bad = {**GOOD, "serialization": "pickle"}
         self.assertTrue(any("unsafe serialization" in p for p in aibom.validate(bad)))

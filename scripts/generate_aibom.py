@@ -13,7 +13,8 @@ import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
-UNSAFE_SERIALIZATION = {"pickle", "pt", "bin", "joblib"}
+# The formats scripts/model_manifest.py refuses by file suffix; compared without a leading dot and in any case.
+UNSAFE_SERIALIZATION = {"pickle", "pkl", "pt", "pth", "bin", "joblib"}
 FIRST_PARTY, TRUSTED_HOSTS = "first-party", ("huggingface.co/",)
 
 
@@ -29,7 +30,7 @@ def validate(entry: dict) -> list[str]:
     source = str(entry.get("source", ""))
     if source and source != FIRST_PARTY and not source.startswith(TRUSTED_HOSTS):
         problems.append(f"{ident}: source {source!r} is not in the trusted list")
-    if entry.get("serialization") in UNSAFE_SERIALIZATION:
+    if str(entry.get("serialization")).lower().removeprefix(".") in UNSAFE_SERIALIZATION:
         problems.append(f"{ident}: unsafe serialization {entry['serialization']!r}; use safetensors or gguf")
     if "path" not in entry and not SHA256.match(str(entry.get("sha256", ""))):
         problems.append(f"{ident}: external models must pin a 64-character sha256")
