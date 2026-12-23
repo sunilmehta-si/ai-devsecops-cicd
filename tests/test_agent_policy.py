@@ -81,6 +81,18 @@ class PolicyTests(unittest.TestCase):
             with self.subTest(call=call):
                 self.assertEqual(dispatch(call, POLICY), {"ok": False, "error": "malformed tool call"})
 
+    def test_a_call_without_a_usable_path_or_url_is_malformed(self):
+        for args in ({}, None, [], {"path": None}, {"path": ""}, {"path": [".env"]}, {"path": {"name": ".env"}}, {"path": 7}):
+            for tool in ("read_file", "write_file"):
+                with self.subTest(tool=tool, args=args):
+                    self.assertEqual(dispatch({"tool": tool, "args": args}, POLICY, approved=True),
+                                     {"ok": False, "error": "malformed tool call"})
+        for args in ({}, {"url": None}, {"url": ["https://api.github.com/"]}):
+            with self.subTest(args=args):
+                self.assertEqual(dispatch({"tool": "http_get", "args": args}, POLICY),
+                                 {"ok": False, "error": "malformed tool call"})
+        self.assertTrue(dispatch({"tool": "read_file", "args": {"path": "."}}, POLICY)["ok"])
+
 
 if __name__ == "__main__":
     unittest.main()
