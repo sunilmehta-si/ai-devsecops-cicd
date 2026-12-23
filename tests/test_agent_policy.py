@@ -34,7 +34,8 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(POLICY.resolve_path("docker/Dockerfile"), "/workspace/docker/Dockerfile")
 
     def test_protected_files_blocked_in_any_case(self):
-        for path in [".ENV", "app/.Env.local", ".Git/config", "x/ID_RSA", ".AWS/credentials"]:
+        for path in [".ENV", "app/.Env.local", ".Git/config", "x/ID_RSA", ".AWS/credentials",
+                     ".\u017fsh/config", "x/id_r\u017fa", ".aw\u017f/config"]:  # U+017F, long s, folds to "s"
             with self.subTest(path=path), self.assertRaises(PolicyDenied):
                 POLICY.resolve_path(path)
 
