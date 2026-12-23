@@ -48,6 +48,8 @@ def hardening_problems(spec: dict, name: str) -> list[str]:
             problems.append(f"{cname}: readOnlyRootFilesystem must be true")
         if "ALL" not in ((sc.get("capabilities") or {}).get("drop") or []):
             problems.append(f"{cname}: capabilities must drop ALL")
+        if (sc.get("capabilities") or {}).get("add"):  # added back after the drop
+            problems.append(f"{cname}: capabilities must not be added")
     return problems
 
 
