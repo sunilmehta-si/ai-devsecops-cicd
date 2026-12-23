@@ -1,6 +1,7 @@
 import json
 import socket
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -138,6 +139,30 @@ class ServerTests(unittest.TestCase):
             with socket.create_connection(httpd.server_address, timeout=5) as sock:
                 sock.sendall(self.chat(b"{}", length="100")[:-2])  # promises 100 bytes, sends none
                 self.assertEqual(sock.recv(1024), b"")  # closed by the server, well before our 5 s
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
+    def test_a_client_that_sends_a_byte_at_a_time_is_disconnected(self):
+        """Each byte is a successful read, so a timeout per read alone never ends such a request."""
+        handler = make_handler(TEST_KEY)
+        handler.timeout = 0.5
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        try:
+            for start in (b"GET /", self.chat(b"", length="1000")):  # in the request line, and in the body
+                with self.subTest(start=start[:8]), socket.create_connection(httpd.server_address, timeout=0.1) as sock:
+                    sock.sendall(start)
+                    begun, closed = time.monotonic(), False
+                    while not closed and time.monotonic() - begun < 2:
+                        try:
+                            sock.sendall(b"a")
+                            closed = sock.recv(1024) == b""
+                        except TimeoutError:
+                            continue
+                        except OSError:  # reset: closed with our bytes unread
+                            closed = True
+                    self.assertTrue(closed, "still connected at four times the limit")
         finally:
             httpd.shutdown()
             httpd.server_close()
