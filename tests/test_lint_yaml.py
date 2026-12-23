@@ -41,6 +41,13 @@ class WorkflowTests(unittest.TestCase):
                                  [".github/workflows/x.yml: top-level permissions may only read; grant write in the job that needs it"])
         self.assertEqual(self.permissions(""), [".github/workflows/x.yml: workflow must declare top-level permissions"])
 
+    def test_a_checkout_may_not_keep_the_token(self):
+        good = WORKFLOW.replace("{permissions}", "permissions: {}")
+        problem = [".github/workflows/x.yml: job a: checkout must set persist-credentials: false"]
+        for bad in (good.replace("false", "true"), good.split("        with:")[0]):
+            with self.subTest(workflow=bad[-60:]):
+                self.assertEqual(self.check(bad), problem)
+
 
 if __name__ == "__main__":
     unittest.main()
