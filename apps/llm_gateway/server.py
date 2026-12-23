@@ -5,6 +5,7 @@ import hmac
 import io
 import json
 import os
+import re
 import socket
 import sys
 import time
@@ -107,7 +108,9 @@ def make_handler(api_key: str):
             self._send(200, {"choices": [{"message": {"role": "assistant", "content": reply}}]})
 
         def log_message(self, fmt: str, *args) -> None:  # never log headers or bodies
-            sys.stderr.write("%s %s\n" % (self.address_string(), fmt % args))
+            # The request line is the client's: an escape sequence in it would be run by the terminal showing the log.
+            line = re.sub(r"[\x00-\x1f\x7f-\x9f\\]", lambda m: "\\\\" if m[0] == "\\" else f"\\x{ord(m[0]):02x}", fmt % args)
+            sys.stderr.write(f"{self.address_string()} {line}\n")
 
     return Handler
 

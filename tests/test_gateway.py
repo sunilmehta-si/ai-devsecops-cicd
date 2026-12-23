@@ -1,3 +1,4 @@
+import io
 import json
 import socket
 import threading
@@ -6,6 +7,7 @@ import unittest
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
+from unittest import mock
 
 from apps.llm_gateway.guard import ValidationError, redact_output, validate_chat_request
 from apps.llm_gateway import server
@@ -183,6 +185,11 @@ class ServerTests(unittest.TestCase):
                 body = b'{"messages": [{"role": ' + role.encode() + b', "content": "hi"}]}'
                 status, reply = self.raw(self.chat(body))
                 self.assertEqual((status, json.loads(reply)), (400, {"error": "unsupported role"}))
+
+    def test_control_characters_in_a_request_are_escaped_in_the_log(self):
+        with mock.patch("sys.stderr", io.StringIO()) as log:
+            self.raw(b"GET /\x1b[2J\x08\x9b HTTP/1.1\r\nHost: x\r\n\r\n")
+        self.assertIn(r"GET /\x1b[2J\x08\x9b HTTP/1.1", log.getvalue())
 
     def test_health(self):
         with urllib.request.urlopen(self.base + "/healthz") as resp:
