@@ -35,6 +35,7 @@ results:
   resources:
   - runs-as-root
   - no-pod-security-context
+  - container-runs-as-root
   - privileged
   - privileged-unset
   - privilege-escalation
@@ -58,6 +59,7 @@ results:
   - by-digest
   - runs-as-root
   - no-pod-security-context
+  - container-runs-as-root
   - privileged
   - privileged-unset
   - privilege-escalation

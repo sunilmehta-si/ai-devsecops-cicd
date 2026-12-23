@@ -35,6 +35,11 @@ spec:
         has(object.spec.securityContext) && has(object.spec.securityContext.runAsNonRoot) &&
         object.spec.securityContext.runAsNonRoot == true
       message: "The pod securityContext must set runAsNonRoot: true."
+    # A container's own value overrides the pod's, so it may repeat true but not say false.
+    - expression: >-
+        variables.containers.all(c, !has(c.securityContext) || !has(c.securityContext.runAsNonRoot) ||
+          c.securityContext.runAsNonRoot == true)
+      message: "No container, init or ephemeral container may set runAsNonRoot: false."
     - expression: >-
         variables.containers.all(c, has(c.securityContext) &&
           has(c.securityContext.privileged) && c.securityContext.privileged == false &&

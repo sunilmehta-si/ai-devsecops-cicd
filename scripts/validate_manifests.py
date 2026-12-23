@@ -38,6 +38,8 @@ def hardening_problems(spec: dict, name: str) -> list[str]:
             problems.append(f"{name}: {key} is not allowed")
     for c in all_containers(spec):
         cname, sc = f"{name}/{c['name']}", c.get("securityContext") or {}
+        if sc.get("runAsNonRoot", True) is not True:  # a container's own value overrides the pod's
+            problems.append(f"{cname}: runAsNonRoot must not be false")
         if sc.get("privileged") is not False:
             problems.append(f"{cname}: privileged must be explicitly false")
         if sc.get("allowPrivilegeEscalation") is not False:
