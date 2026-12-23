@@ -130,6 +130,12 @@ class RepositoryTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 self.assertEqual(found[mode], [("aws-access-key-id", where)])
 
+    def test_a_file_that_is_not_utf8_is_scanned(self):
+        found = self.scan({"legacy.ini": b"; caf\xe9\nkey = " + FAKE_AWS.encode() + b"\n"})
+        for mode in found:
+            with self.subTest(mode=mode):
+                self.assertEqual([rule for rule, _ in found[mode]], ["aws-access-key-id"])
+
 
 if __name__ == "__main__":
     unittest.main()
