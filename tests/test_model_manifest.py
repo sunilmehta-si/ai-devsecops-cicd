@@ -34,6 +34,16 @@ class ManifestTests(unittest.TestCase):
         (self.root / "extra.py").write_text("print('x')")
         self.assertEqual(mm.verify(self.root, self.manifest), ["missing: config.json", "unexpected: extra.py"])
 
+    def test_only_the_manifest_itself_is_left_out(self):
+        """A file of that name in a subdirectory is one of the model's files."""
+        (self.root / "adapter").mkdir()
+        (self.root / "adapter" / "MANIFEST.json").write_text('{"loader": "x"}')
+        self.assertEqual(mm.verify(self.root, self.manifest), ["unexpected: adapter/MANIFEST.json"])
+        manifest = mm.create(self.root)
+        self.assertIn("adapter/MANIFEST.json", manifest["files"])
+        (self.root / "adapter" / "MANIFEST.json").write_text('{"loader": "y"}')
+        self.assertEqual(mm.verify(self.root, manifest), ["modified: adapter/MANIFEST.json"])
+
     def test_pickle_formats_refused(self):
         (self.root / "weights.pkl").write_bytes(b"x")
         with self.assertRaises(ValueError):

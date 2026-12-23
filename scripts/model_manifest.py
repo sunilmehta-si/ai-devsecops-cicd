@@ -24,7 +24,7 @@ def digest(path: pathlib.Path) -> str:
 
 
 def files_in(root: pathlib.Path) -> list[pathlib.Path]:
-    return sorted(p for p in root.rglob("*") if p.is_file() and p.name != "MANIFEST.json")
+    return sorted(p for p in root.rglob("*") if p.is_file() and p != root / "MANIFEST.json")
 
 
 def create(root: pathlib.Path) -> dict:
