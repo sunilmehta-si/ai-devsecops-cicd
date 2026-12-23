@@ -68,6 +68,12 @@ class PolicyTests(unittest.TestCase):
             with self.subTest(url=url), self.assertRaises(PolicyDenied):
                 POLICY.check_url(url)
 
+    def test_a_url_python_cannot_parse_is_denied(self):
+        for url in ["https://[::1", "https://api.github.com]/x", "https://api.github.com\u2100/x"]:
+            with self.subTest(url=url):
+                self.assertEqual(dispatch({"tool": "http_get", "args": {"url": url}}, POLICY),
+                                 {"ok": False, "error": "denied: invalid URL"})
+
     def test_malformed_calls(self):
         self.assertFalse(dispatch({"tool": 5}, POLICY)["ok"])
         self.assertFalse(dispatch({"tool": "read_file", "args": "x"}, POLICY)["ok"])

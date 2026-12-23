@@ -57,7 +57,10 @@ class ToolPolicy:
         return str(resolved)
 
     def check_url(self, url: str) -> None:
-        parsed = urlparse(url)
+        try:
+            parsed = urlparse(url)
+        except ValueError:  # an unclosed "[" of an IPv6 address, or characters that normalise to "/" or "@"
+            raise PolicyDenied("invalid URL") from None
         if parsed.scheme != "https":
             raise PolicyDenied("only https is allowed")
         if parsed.username or parsed.password:
