@@ -63,6 +63,7 @@ class Finding:
 
 
 def scan_line(line: str) -> list[str]:
+    line = line.replace("\0", "")  # UTF-16, which PowerShell writes, puts a NUL beside every ASCII letter
     if ALLOW_MARKER in line:
         return []
     hits = []
@@ -94,6 +95,9 @@ def names(*args: str) -> list[str]:
     return [name for name in git(*args, "-z").split("\0") if name]
 
 
+# Diffs as the parser below reads them, whatever the user's git is set to: an external diff tool prints no diff at all,
+# and git leaves out the lines of a file it takes for binary, by its content or by a "-diff" attribute.
+DIFF = ("-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--text", "--src-prefix=a/", "--dst-prefix=b/")
 HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
 
 
@@ -132,7 +136,7 @@ def scan_added(diff: str, label: str = "") -> list[Finding]:
 
 def run_staged() -> list[Finding]:
     findings = [Finding("forbidden-file", p, p) for p in names("diff", "--cached", "--name-only", "--diff-filter=ACMR") if forbidden_name(p)]
-    return findings + scan_added(git("diff", "--cached", "-U0", "--no-color"))
+    return findings + scan_added(git("diff", "--cached", *DIFF))
 
 
 def run_all() -> list[Finding]:
@@ -157,7 +161,7 @@ def run_history() -> list[Finding]:
         for path in names("show", "--name-only", "--format=", commit):
             if forbidden_name(path):
                 findings.append(Finding("forbidden-file", f"{short}:{path}", path))
-        findings += scan_added(git("show", "-U0", "--no-color", "--format=", commit), f"{short}:")
+        findings += scan_added(git("show", *DIFF, "--format=", commit), f"{short}:")
     return findings
 
 

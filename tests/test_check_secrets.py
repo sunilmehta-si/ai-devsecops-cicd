@@ -130,6 +130,24 @@ class RepositoryTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 self.assertEqual(found[mode], [("aws-access-key-id", where)])
 
+    def test_the_users_diff_settings_do_not_hide_a_line(self):
+        config = pathlib.Path(".git/config")
+        plain = config.read_text()
+        for setting in ('[diff]\n\texternal = true\n', "[diff]\n\tnoprefix = true\n", "[diff]\n\tmnemonicPrefix = true\n"):
+            with self.subTest(setting=setting.split()[1]):
+                config.write_text(plain + setting)
+                name = setting.split()[1] + ".txt"
+                found = self.scan({name: f"k = {FAKE_AWS}\n".encode()})
+                self.assertEqual(found["staged"], [("aws-access-key-id", name)])
+                self.assertIn(("aws-access-key-id", name), found["history"])
+
+    def test_a_file_git_takes_for_binary_is_scanned(self):
+        found = self.scan({".gitattributes": b"*.lock -diff\n", "a.lock": f"k = {FAKE_AWS}\n".encode(),
+                           "utf16.txt": f"k = {FAKE_AWS}\r\n".encode("utf-16")})  # what PowerShell's > writes
+        for mode in found:
+            with self.subTest(mode=mode):
+                self.assertEqual([where.split(":")[0] for _, where in found[mode]], ["a.lock", "utf16.txt"])
+
     def test_a_file_that_is_not_utf8_is_scanned(self):
         found = self.scan({"legacy.ini": b"; caf\xe9\nkey = " + FAKE_AWS.encode() + b"\n"})
         for mode in found:
