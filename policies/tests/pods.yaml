@@ -127,6 +127,40 @@ spec:
 apiVersion: v1
 kind: Pod
 metadata:
+  name: container-runs-as-root
+  namespace: ai-gateway
+  annotations:
+    expect.policies.test/pod-hardening: fail
+    expect.policies.test/registry-and-resources: pass
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+  - name: gateway
+    image: ghcr.io/sunilmehta-si/ai-devsecops-cicd:0.3.0
+    securityContext:
+      privileged: false
+      runAsNonRoot: false
+      runAsUser: 0
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop:
+        - ALL
+    resources:
+      requests:
+        cpu: 100m
+        memory: 64Mi
+      limits:
+        cpu: 500m
+        memory: 128Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
   name: privileged
   namespace: ai-gateway
   annotations:
@@ -271,6 +305,40 @@ spec:
       privileged: false
       allowPrivilegeEscalation: false
       readOnlyRootFilesystem: true
+    resources:
+      requests:
+        cpu: 100m
+        memory: 64Mi
+      limits:
+        cpu: 500m
+        memory: 128Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: adds-a-capability
+  namespace: ai-gateway
+  annotations:
+    expect.policies.test/pod-hardening: fail
+    expect.policies.test/registry-and-resources: pass
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+  - name: gateway
+    image: ghcr.io/sunilmehta-si/ai-devsecops-cicd:0.3.0
+    securityContext:
+      privileged: false
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop:
+        - ALL
+        add:
+        - SYS_ADMIN
     resources:
       requests:
         cpu: 100m

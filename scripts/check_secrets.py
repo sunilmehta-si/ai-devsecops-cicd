@@ -63,16 +63,14 @@ class Finding:
 
 
 def scan_line(line: str) -> list[str]:
+    line = line.replace("\0", "")  # UTF-16, which PowerShell writes, puts a NUL beside every ASCII letter
     if ALLOW_MARKER in line:
         return []
     hits = []
     for name, pattern in RULES:
-        match = pattern.search(line)
-        if not match:
-            continue
-        if name == "hardcoded-credential" and PLACEHOLDER.search(match.group(1)):
-            continue
-        hits.append(name)
+        # Every match: a placeholder early in the line says nothing about a credential after it.
+        if any(name != "hardcoded-credential" or not PLACEHOLDER.search(m.group(1)) for m in pattern.finditer(line)):
+            hits.append(name)
     return hits
 
 
@@ -84,9 +82,20 @@ def forbidden_name(path: str) -> bool:
 
 
 def git(*args: str) -> str:
-    return subprocess.run(["git", *args], check=True, capture_output=True, text=True, errors="replace").stdout
+    # quotePath off: git otherwise prints a name outside ASCII as "cl\303\251.pem", quotes included, which is no file.
+    # Decoded here, not by subprocess, whose text mode turns a carriage return inside a line into a line end.
+    out = subprocess.run(["git", "-c", "core.quotePath=false", *args], check=True, capture_output=True).stdout
+    return out.decode("utf-8", "replace")
 
 
+def names(*args: str) -> list[str]:
+    """The file names a git command lists; with -z they are separated by NUL and never quoted, whatever they hold."""
+    return [name for name in git(*args, "-z").split("\0") if name]
+
+
+# Diffs as the parser below reads them, whatever the user's git is set to: an external diff tool prints no diff at all,
+# and git leaves out the lines of a file it takes for binary, by its content or by a "-diff" attribute.
+DIFF = ("-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--text", "--src-prefix=a/", "--dst-prefix=b/")
 HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
 
 
@@ -95,7 +104,7 @@ def added_lines(diff: str) -> list[tuple[str, str]]:
     added line that itself starts with "++" (it shows as "+++...") is scanned and not taken for a file header."""
     current, out = "?", []
     old_left = new_left = 0
-    for raw in diff.splitlines():
+    for raw in diff.split("\n"):  # not splitlines(), which also ends a line at a form feed or U+2028 inside it
         if old_left > 0 or new_left > 0:
             if raw.startswith("+"):
                 out.append((current, raw[1:]))
@@ -109,7 +118,7 @@ def added_lines(diff: str) -> list[tuple[str, str]]:
         if hunk:
             old_left, new_left = int(hunk.group(1) or 1), int(hunk.group(2) or 1)
         elif raw.startswith("+++ b/"):
-            current = raw[6:]
+            current = raw[6:].rstrip("\t")  # git ends a name that holds a space with a tab
         elif raw.startswith("+") and not raw.startswith("+++"):
             out.append((current, raw[1:]))
     return out
@@ -124,20 +133,21 @@ def scan_added(diff: str, label: str = "") -> list[Finding]:
 
 
 def run_staged() -> list[Finding]:
-    findings = [Finding("forbidden-file", p, p) for p in git("diff", "--cached", "--name-only", "--diff-filter=ACMR").split() if forbidden_name(p)]
-    return findings + scan_added(git("diff", "--cached", "-U0", "--no-color"))
+    findings = [Finding("forbidden-file", p, p) for p in names("diff", "--cached", "--name-only", "--diff-filter=ACMR") if forbidden_name(p)]
+    return findings + scan_added(git("diff", "--cached", *DIFF))
 
 
 def run_all() -> list[Finding]:
     findings = []
-    for path in git("ls-files").splitlines():
+    for path in names("ls-files"):
         if forbidden_name(path):
             findings.append(Finding("forbidden-file", path, path))
         try:
-            with open(path, encoding="utf-8", errors="strict") as handle:
+            # One byte that is not UTF-8 (a latin-1 accent) must not hide the rest of the file, as it does not in a diff.
+            with open(path, encoding="utf-8", errors="replace") as handle:
                 for number, line in enumerate(handle, 1):
                     findings += [Finding(r, f"{path}:{number}", line) for r in scan_line(line)]
-        except (UnicodeDecodeError, IsADirectoryError, FileNotFoundError):
+        except (IsADirectoryError, FileNotFoundError):
             continue
     return findings
 
@@ -146,10 +156,10 @@ def run_history() -> list[Finding]:
     findings = []
     for commit in git("rev-list", "--all").split():
         short = commit[:8]
-        for path in git("show", "--name-only", "--format=", commit).split():
+        for path in names("show", "--name-only", "--format=", commit):
             if forbidden_name(path):
                 findings.append(Finding("forbidden-file", f"{short}:{path}", path))
-        findings += scan_added(git("show", "-U0", "--no-color", "--format=", commit), f"{short}:")
+        findings += scan_added(git("show", *DIFF, "--format=", commit), f"{short}:")
     return findings
 
 

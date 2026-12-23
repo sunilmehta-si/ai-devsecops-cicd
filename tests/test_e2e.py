@@ -1,7 +1,9 @@
 import importlib.util
 import pathlib
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 
 import yaml
@@ -55,6 +57,42 @@ class KindTests(unittest.TestCase):
         script = (ROOT / "e2e/kind.sh").read_text()
         commands = [line.strip() for line in script.splitlines() if re.search(r"\bkubectl\b", line)]
         self.assertEqual(commands, ['k() { kubectl --context "kind-$KIND_CLUSTER" "$@"; }'])
+
+    def newest_signed(self, commits: str, served: dict[str, str]) -> tuple[int, str]:
+        """Runs the script's choice of image, with a git that lists these commits and a registry that serves these
+        paths: a manifest is its digest, a referrers list its JSON."""
+        script = (ROOT / "e2e/kind.sh").read_text()
+        functions = re.search(r"^registry\(\) \{.*?^newest_signed\(\) \{.*?^\}\n", script, re.M | re.S)
+        self.assertIsNotNone(functions, "e2e/kind.sh chooses the image in newest_signed")
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, body in served.items():
+                path = pathlib.Path(tmp, name)
+                path.parent.mkdir(exist_ok=True)
+                path.write_text(body)
+            stubs = f"""set -euo pipefail
+token=t
+git() {{ echo "{commits}"; }}
+curl() {{
+  local url="${{@: -1}}" file
+  file="{tmp}/${{url#https://ghcr.io/v2/sunilmehta-si/ai-devsecops-cicd/}}"
+  [ -f "$file" ] || return 22
+  case "$url" in */manifests/*) printf 'HTTP/2 200\\r\\nDocker-Content-Digest: %s\\r\\n' "$(cat "$file")" ;; *) cat "$file" ;; esac
+}}
+"""
+            done = subprocess.run(["bash", "-c", stubs + functions.group(0) + "newest_signed"], capture_output=True, text=True)
+        return done.returncode, done.stdout.strip()
+
+    def test_the_image_it_runs_is_the_newest_with_a_signature(self):
+        """build-sign.yml pushes the commit's tag, then scans, then signs; on main it runs while this script does."""
+        images = {"manifests/new": "sha256:aa", "manifests/old": "sha256:bb"}
+        none_listed = {"referrers/sha256:aa": '{"schemaVersion":2,"manifests":[]}'}
+        for stored in ({"manifests/sha256-bb": "sha256:01"}, {"manifests/sha256-bb.sig": "sha256:01"},
+                       {"referrers/sha256:bb": '{"manifests":[{"digest":"sha256:01"}]}'}):
+            with self.subTest(signature=next(iter(stored))):
+                self.assertEqual(self.newest_signed("unbuilt new old", {**images, **none_listed, **stored}), (0, "old sha256:bb"))
+        both = {**images, "manifests/sha256-aa": "sha256:02", "manifests/sha256-bb": "sha256:01"}
+        self.assertEqual(self.newest_signed("unbuilt new old", both), (0, "new sha256:aa"))
+        self.assertEqual(self.newest_signed("unbuilt new old", {**images, **none_listed}), (1, ""))
 
     def test_kind_job_runs_the_script_with_the_whole_history(self):
         jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]

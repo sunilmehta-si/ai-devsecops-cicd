@@ -50,6 +50,17 @@ class ManifestTests(unittest.TestCase):
             with self.subTest(label=label):
                 self.assertTrue(mutate(fn), f"{label} should be rejected")
 
+    def test_every_controller_kyverno_covers_is_checked(self):
+        """Kyverno writes its pod rules for these too; a kind skipped here would first be refused in the cluster."""
+        spec = copy.deepcopy(GOOD["spec"]["template"]["spec"])
+        spec["containers"][0]["securityContext"]["privileged"] = True
+        template = {"template": {"spec": spec}}
+        for kind in ("Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job"):
+            with self.subTest(kind=kind):
+                self.assertTrue(vm.check_workload({"kind": kind, "metadata": {"name": "x"}, "spec": template}))
+        cron = {"kind": "CronJob", "metadata": {"name": "x"}, "spec": {"jobTemplate": {"spec": template}}}
+        self.assertEqual(vm.check_workload(cron), ["CronJob/x/gateway: privileged must be explicitly false"])
+
     def test_every_manifest_is_in_the_kustomization_and_selects_the_gateway(self):
         base = ROOT / "deploy" / "base"
         listed = yaml.safe_load((base / "kustomization.yaml").read_text())["resources"]

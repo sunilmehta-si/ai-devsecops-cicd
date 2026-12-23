@@ -63,16 +63,37 @@ out=$(python3 e2e/pods.py privileged --as-deployment | k apply --dry-run=server 
 case "$out" in *pod-hardening*) ;; *) fail "the Deployment was refused for another reason: $out" ;; esac
 ok "a Deployment that breaks a rule is refused when it is applied"
 
-# The newest image build-sign.yml pushed and signed from main; it tags each image with its commit.
+# The newest image build-sign.yml signed from main. It tags each image with its commit and pushes it first, then scans
+# it and signs it, so a tag alone does not say the image was signed: the scan may have refused it, and on main that
+# workflow runs at the same time as this one, so the newest commit's image is often still waiting for its signature.
 token=$(curl -sSf "https://ghcr.io/token?scope=repository:sunilmehta-si/ai-devsecops-cicd:pull&service=ghcr.io" \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
-tags=$(curl -sSf -H "Authorization: Bearer $token" "https://ghcr.io/v2/sunilmehta-si/ai-devsecops-cicd/tags/list?n=1000")
-signed=""
-for commit in $(git log --first-parent --format=%H -n 50 origin/main); do
-  case "$tags" in *"\"$commit\""*) signed="$repo:$commit"; break ;; esac
-done
-[ -n "$signed" ] || fail "no image from the last 50 commits on main is published"
-echo "signed image: $signed"
+registry() {  # registry PATH [CURL OPTIONS]: asks for a path of this repository; fails if there is none
+  local path=$1; shift
+  curl -sf -H "Authorization: Bearer $token" "$@" "https://ghcr.io/v2/sunilmehta-si/ai-devsecops-cicd/$path"
+}
+digest_of() {  # digest_of TAG
+  registry "manifests/$1" -o /dev/null -D - \
+    -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json" \
+    | tr -d '\r' | sed -n 's/^docker-content-digest: //Ip'
+}
+is_signed() {  # is_signed DIGEST: whether cosign stored anything for it; Kyverno judges below whose signature it is
+  # Cosign lists it under the tag sha256-HEX, sha256-HEX.sig in older versions, or in the registry's referrers.
+  digest_of "${1/:/-}" > /dev/null || digest_of "${1/:/-}.sig" > /dev/null \
+    || case "$(registry "referrers/$1")" in *'"digest"'*) ;; *) return 1 ;; esac
+}
+newest_signed() {  # prints the commit and the digest of its image
+  local commit digest
+  for commit in $(git log --first-parent --format=%H -n 50 origin/main); do
+    digest=$(digest_of "$commit") || continue
+    if is_signed "$digest"; then echo "$commit $digest"; return; fi
+    echo "skipped $commit: its image is published but not signed" >&2
+  done
+  return 1
+}
+found=$(newest_signed) || fail "no image from the last 50 commits on main is published and signed"
+signed="$repo:${found% *}" digest=${found#* }
+echo "signed image: $signed@$digest"
 
 apply_policy policies/kyverno/verify-image-signature.yaml
 ok "Kyverno accepts the image validating policy"
@@ -96,10 +117,6 @@ ok "init containers are held to the signature too: signed admitted, unsigned ref
 k kustomize deploy/base | sed "s#image: $repo:.*#image: $signed#" | k apply -f -
 k -n ai-gateway rollout status deployment/llm-gateway --timeout=180s
 running=$(k -n ai-gateway get pods -l app.kubernetes.io/name=llm-gateway -o jsonpath='{.items[0].spec.containers[0].image}')
-digest=$(curl -sSf -o /dev/null -D - -H "Authorization: Bearer $token" \
-  -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json" \
-  "https://ghcr.io/v2/sunilmehta-si/ai-devsecops-cicd/manifests/${signed##*:}" \
-  | tr -d '\r' | sed -n 's/^docker-content-digest: //Ip')
 [ "$running" = "$signed@$digest" ] || fail "the image was not pinned to the digest in the registry ($digest): $running"
 ok "deploy/base runs the signed image, pinned to the digest that was verified ($running)"
 

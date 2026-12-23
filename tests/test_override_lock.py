@@ -34,5 +34,13 @@ class OverrideLockTests(unittest.TestCase):
         self.assertEqual(override_lock.overrides("# why\nmcp==1.30.0\n\nwcmatch==11.2\n"), {"mcp": "1.30.0", "wcmatch": "11.2"})
 
 
+    def test_a_line_that_is_not_a_pin_is_an_error_not_a_comment(self):
+        """Skipped, it would leave the version with the advisory in the lock and nobody told."""
+        self.assertEqual(override_lock.overrides("mcp==1.30.0  # GHSA-qx49-fqc8-xw99\n  # note\n"), {"mcp": "1.30.0"})
+        for line in ("mcp>=1.30.0", "mcp 1.30.0", "mcp==", "mcp[cli]==1.30.0"):
+            with self.subTest(line=line), self.assertRaisesRegex(SystemExit, "line 2: .*name==version"):
+                override_lock.overrides(f"wcmatch==11.2\n{line}\n")
+
+
 if __name__ == "__main__":
     unittest.main()

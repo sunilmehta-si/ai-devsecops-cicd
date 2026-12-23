@@ -13,14 +13,17 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 # The one image the signature policy verifies; any other image would run unsigned.
 IMAGE_REPOSITORY = "ghcr.io/sunilmehta-si/ai-devsecops-cicd"
-WORKLOAD_KINDS = {"Pod", "Deployment", "StatefulSet", "DaemonSet", "Job"}
+WORKLOAD_KINDS = {"Pod", "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job", "CronJob"}
 
 
 def pod_spec(doc: dict) -> dict | None:
     if doc.get("kind") == "Pod":
         return doc.get("spec")
     if doc.get("kind") in WORKLOAD_KINDS:
-        return ((doc.get("spec") or {}).get("template") or {}).get("spec")
+        spec = doc.get("spec") or {}
+        if doc["kind"] == "CronJob":  # it holds a Job, which holds the pod
+            spec = (spec.get("jobTemplate") or {}).get("spec") or {}
+        return (spec.get("template") or {}).get("spec")
     return None
 
 
@@ -38,6 +41,8 @@ def hardening_problems(spec: dict, name: str) -> list[str]:
             problems.append(f"{name}: {key} is not allowed")
     for c in all_containers(spec):
         cname, sc = f"{name}/{c['name']}", c.get("securityContext") or {}
+        if sc.get("runAsNonRoot", True) is not True:  # a container's own value overrides the pod's
+            problems.append(f"{cname}: runAsNonRoot must not be false")
         if sc.get("privileged") is not False:
             problems.append(f"{cname}: privileged must be explicitly false")
         if sc.get("allowPrivilegeEscalation") is not False:
@@ -46,6 +51,8 @@ def hardening_problems(spec: dict, name: str) -> list[str]:
             problems.append(f"{cname}: readOnlyRootFilesystem must be true")
         if "ALL" not in ((sc.get("capabilities") or {}).get("drop") or []):
             problems.append(f"{cname}: capabilities must drop ALL")
+        if (sc.get("capabilities") or {}).get("add"):  # added back after the drop
+            problems.append(f"{cname}: capabilities must not be added")
     return problems
 
 

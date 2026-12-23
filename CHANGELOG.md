@@ -3,6 +3,25 @@
 ## [Unreleased]
 
 ### Fixed
+- Kyverno and the offline check admitted a container that drops ALL capabilities and adds one back (`SYS_ADMIN`, say),
+  and one that sets `runAsNonRoot: false` over the pod's `true`. Both are refused now, in init and debug containers
+  too. The offline check also reads CronJobs and ReplicaSets, which it skipped.
+- The kind test took the newest pushed image for the newest signed one. The build pushes before it scans and signs, and
+  runs at the same time on main, so the test could pick an image still unsigned, or one the scan had refused.
+- Secret scanner: it missed a credential after a placeholder on the same line or after a form feed or carriage return,
+  everything when git had `diff.external` set, files git takes for binary, UTF-16 files, and in `--all` files that are
+  not UTF-8. File names outside ASCII or with spaces were skipped or mislabelled.
+- Agent policy: `.ſsh/id_rsa`, with a long s, opens `.ssh/id_rsa` on a Mac and was allowed. A tool call with a path or
+  URL that is missing, null or a list is malformed now, and `https://[::1` is refused where it raised an error.
+- Gateway: a key next to Chinese, Japanese or accented text was not redacted; a client could write terminal escape
+  sequences into the log; the 10 s limit applied to each read, so a slow client could hold a thread; a number of 5000
+  digits dropped the connection. White space around `GATEWAY_API_KEY`, which refused every request, is trimmed.
+- AI-BOM: `pkl`, `pth` and upper-case names of unsafe formats passed, a source that only starts with `first-party` was
+  trusted, and a path outside the repository was hashed. Model manifest: files behind a linked directory, and any file
+  named `MANIFEST.json` below the top, were not covered.
+- YAML lint refuses `permissions: write-all` and a checkout without `persist-credentials: false`, as the threat model
+  says. A lock override with a comment after it was skipped, which left the vulnerable version in place.
+- `.env.example` names the variables the gateway reads.
 - A release tag's image was left unsigned when its GitHub release already existed: the SBOM step tried to attach
   files to the release, which the job may not write, and failed before signing. It no longer writes to the release;
   the SBOM is still attached to the image as a signed attestation.

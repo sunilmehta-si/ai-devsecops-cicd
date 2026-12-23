@@ -47,17 +47,21 @@ class ToolPolicy:
         resolved = PurePosixPath("/", *parts)
         if resolved != root and root not in resolved.parents:
             raise PolicyDenied("path escapes the workspace")
-        # macOS and Windows file systems ignore case by default, so ".ENV" opens ".env". Windows also drops trailing
+        # macOS and Windows file systems ignore case by default, so ".ENV" opens ".env". APFS compares names case-folded,
+        # so a long s (U+017F) is an "s" to it, which lower() leaves alone. Windows also drops trailing
         # dots and spaces from a name, and "name::$DATA" opens the file's main stream, so "id_rsa." and
         # ".git::$INDEX_ALLOCATION" name protected files too.
-        blocked = {name.lower() for name in self.blocked_names}
-        names = [part.split(":", 1)[0].rstrip(". ").lower() or part for part in resolved.parts]
+        blocked = {name.casefold() for name in self.blocked_names}
+        names = [part.split(":", 1)[0].rstrip(". ").casefold() or part for part in resolved.parts]
         if any(name in blocked or name.startswith(".env") for name in names):
             raise PolicyDenied("path targets a protected file")
         return str(resolved)
 
     def check_url(self, url: str) -> None:
-        parsed = urlparse(url)
+        try:
+            parsed = urlparse(url)
+        except ValueError:  # an unclosed "[" of an IPv6 address, or characters that normalise to "/" or "@"
+            raise PolicyDenied("invalid URL") from None
         if parsed.scheme != "https":
             raise PolicyDenied("only https is allowed")
         if parsed.username or parsed.password:

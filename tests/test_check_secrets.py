@@ -1,7 +1,11 @@
 import importlib.util
+import os
 import pathlib
+import subprocess
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 SPEC = importlib.util.spec_from_file_location(
     "check_secrets", pathlib.Path(__file__).resolve().parents[1] / "scripts" / "check_secrets.py"
@@ -48,6 +52,10 @@ class ScanLineTests(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertEqual(cs.scan_line(line), [])
 
+    def test_a_placeholder_does_not_hide_a_credential_later_in_the_line(self):
+        line = "{user_password: 'changeme-please', admin_password: 'hunter2hunter2'}"  # secret-scan:allow
+        self.assertEqual(cs.scan_line(line), ["hardcoded-credential"])
+
     def test_allow_marker_suppresses_finding(self):
         self.assertEqual(cs.scan_line(f"x = {FAKE_AWS}  # secret-scan:allow"), [])
 
@@ -79,9 +87,91 @@ class DiffParsingTests(unittest.TestCase):
         self.assertEqual([(f.rule, f.where) for f in cs.scan_added(diff)],
                          [("aws-access-key-id", "a.py"), ("github-token", "b.py")])
 
+    def test_only_a_newline_ends_a_line_of_a_diff(self):
+        """str.splitlines also splits at a form feed, a lone carriage return and U+2028, which git keeps in the line."""
+        for char in ("\f", "\r", "\v", "\x1c", "\x85", "\u2028"):
+            with self.subTest(char=ascii(char)):
+                diff = (f"diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -0,0 +1,2 @@\n+x{char}k = {FAKE_AWS}\n"
+                        f"+++ t = {FAKE_GH}\n")
+                self.assertEqual([f.rule for f in cs.scan_added(diff)], ["aws-access-key-id", "github-token"])
+
     def test_rendered_finding_never_prints_full_secret(self):
         rendered = cs.Finding("github-token", "a.py", "x = " + FAKE_GH).render()
         self.assertNotIn(FAKE_GH, rendered)
+
+
+class RepositoryTests(unittest.TestCase):
+    """The three modes in a repository of their own."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(tmp.name)
+        # Nothing of the caller's git: inside a hook GIT_DIR and GIT_INDEX_FILE name the repository being committed to.
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env |= {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+        patch = mock.patch.dict(os.environ, env, clear=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.git("init", "-q")
+
+    def git(self, *args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True, capture_output=True)
+
+    def scan(self, files: dict[str, bytes]) -> dict[str, list[tuple[str, str]]]:
+        """Adds the files, scans them staged, in the working tree and, once committed, in the history."""
+        for name, content in files.items():
+            pathlib.Path(name).write_bytes(content)
+        self.git("add", "-A")
+        found = {"staged": cs.run_staged(), "all": cs.run_all()}
+        self.git("commit", "-q", "-m", "x")
+        found["history"] = cs.run_history()
+        return {mode: [(f.rule, f.where.split(":", 1)[1] if mode == "history" else f.where) for f in findings]
+                for mode, findings in found.items()}
+
+    def test_a_file_name_outside_ascii_is_scanned(self):
+        found = self.scan({"cl\u00e9.pem": b"x\n", "a.txt": b"x\n", "r\u00e9glages.txt": f"k = {FAKE_AWS}\n".encode()})
+        for mode, where in (("staged", "r\u00e9glages.txt"), ("all", "r\u00e9glages.txt:1"), ("history", "r\u00e9glages.txt")):
+            with self.subTest(mode=mode):
+                self.assertEqual(found[mode], [("forbidden-file", "cl\u00e9.pem"), ("aws-access-key-id", where)])
+
+    def test_a_file_name_with_spaces_is_one_name(self):
+        found = self.scan({"how to use .env files.md": b"x\n", "my notes.txt": f"k = {FAKE_AWS}\n".encode()})
+        for mode, where in (("staged", "my notes.txt"), ("all", "my notes.txt:1"), ("history", "my notes.txt")):
+            with self.subTest(mode=mode):
+                self.assertEqual(found[mode], [("aws-access-key-id", where)])
+
+    def test_the_users_diff_settings_do_not_hide_a_line(self):
+        config = pathlib.Path(".git/config")
+        plain = config.read_text()
+        for setting in ('[diff]\n\texternal = true\n', "[diff]\n\tnoprefix = true\n", "[diff]\n\tmnemonicPrefix = true\n"):
+            with self.subTest(setting=setting.split()[1]):
+                config.write_text(plain + setting)
+                name = setting.split()[1] + ".txt"
+                found = self.scan({name: f"k = {FAKE_AWS}\n".encode()})
+                self.assertEqual(found["staged"], [("aws-access-key-id", name)])
+                self.assertIn(("aws-access-key-id", name), found["history"])
+
+    def test_a_file_git_takes_for_binary_is_scanned(self):
+        found = self.scan({".gitattributes": b"*.lock -diff\n", "a.lock": f"k = {FAKE_AWS}\n".encode(),
+                           "utf16.txt": f"k = {FAKE_AWS}\r\n".encode("utf-16")})  # what PowerShell's > writes
+        for mode in found:
+            with self.subTest(mode=mode):
+                self.assertEqual([where.split(":")[0] for _, where in found[mode]], ["a.lock", "utf16.txt"])
+
+    def test_a_line_with_a_page_break_or_a_lone_carriage_return_is_scanned(self):
+        """Through git itself: Python's text mode would turn the carriage return into a newline before the parser."""
+        found = self.scan({"a.txt": f"x\rk = {FAKE_AWS}\n".encode(), "b.txt": f"x\fk = {FAKE_AWS}\n".encode()})
+        for mode in found:
+            with self.subTest(mode=mode):
+                self.assertEqual([where.split(":")[0] for _, where in found[mode]], ["a.txt", "b.txt"])
+
+    def test_a_file_that_is_not_utf8_is_scanned(self):
+        found = self.scan({"legacy.ini": b"; caf\xe9\nkey = " + FAKE_AWS.encode() + b"\n"})
+        for mode in found:
+            with self.subTest(mode=mode):
+                self.assertEqual([rule for rule, _ in found[mode]], ["aws-access-key-id"])
 
 
 if __name__ == "__main__":

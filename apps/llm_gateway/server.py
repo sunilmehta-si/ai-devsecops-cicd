@@ -2,17 +2,43 @@
 from __future__ import annotations
 
 import hmac
+import io
 import json
 import os
+import re
+import socket
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from apps.llm_gateway.guard import ValidationError, redact_output, validate_chat_request
 
 MAX_BODY_BYTES = 64 * 1024
-# A client gets this long, in seconds, to send its request. Without it a client that sends headers and then
-# nothing holds a thread forever, and enough of them exhaust the server.
+# A client gets this long, in seconds, to send its whole request. Without it a client that sends headers and then
+# nothing, or a byte every few seconds, holds a thread forever, and enough of them exhaust the server.
 READ_TIMEOUT_SECONDS = 10.0
+
+
+class RequestReader(io.RawIOBase):
+    """Reads one connection's request, all of it within `seconds` of the start. A socket's own timeout is per read,
+    so each byte a slow client sends would start it again."""
+
+    def __init__(self, connection: socket.socket, seconds: float) -> None:
+        self.connection, self.seconds = connection, seconds
+        self.deadline = time.monotonic() + seconds
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer) -> int:
+        left = self.deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("the request took too long to arrive")
+        self.connection.settimeout(left)
+        try:
+            return self.connection.recv_into(buffer)
+        finally:
+            self.connection.settimeout(self.seconds)  # what is written next, the answer, gets the full time
 
 
 def mock_model(messages: list[dict[str, str]]) -> str:
@@ -25,6 +51,11 @@ def make_handler(api_key: str):
         server_version = "gateway"
         timeout = READ_TIMEOUT_SECONDS
         sys_version = ""
+
+        def setup(self) -> None:
+            super().setup()
+            self.rfile.close()
+            self.rfile = io.BufferedReader(RequestReader(self.connection, self.timeout))
 
         def _send(self, status: int, body: dict, headers: dict[str, str] | None = None) -> None:
             data = json.dumps(body).encode()
@@ -40,7 +71,8 @@ def make_handler(api_key: str):
 
         def _authorized(self) -> bool:
             scheme, _, supplied = self.headers.get("Authorization", "").partition(" ")
-            matches = hmac.compare_digest(supplied.strip().encode(), api_key.encode())
+            # http.server reads header bytes as latin-1; back to those bytes, they are the key as the client sent it.
+            matches = hmac.compare_digest(supplied.strip(" \t").encode("latin-1", "replace"), api_key.encode())
             return scheme.lower() == "bearer" and matches
 
         def do_GET(self) -> None:  # noqa: N802
@@ -71,17 +103,23 @@ def make_handler(api_key: str):
                 return self._send(400, {"error": "body is nested too deeply"})
             except (json.JSONDecodeError, ValidationError) as exc:
                 return self._send(400, {"error": str(exc)})
+            except ValueError:  # Python refuses to convert an integer of more than 4300 digits
+                return self._send(400, {"error": "a number in the body has too many digits"})
             reply = redact_output(mock_model(messages))
             self._send(200, {"choices": [{"message": {"role": "assistant", "content": reply}}]})
 
         def log_message(self, fmt: str, *args) -> None:  # never log headers or bodies
-            sys.stderr.write("%s %s\n" % (self.address_string(), fmt % args))
+            # The request line is the client's: an escape sequence in it would be run by the terminal showing the log.
+            line = re.sub(r"[\x00-\x1f\x7f-\x9f\\]", lambda m: "\\\\" if m[0] == "\\" else f"\\x{ord(m[0]):02x}", fmt % args)
+            sys.stderr.write(f"{self.address_string()} {line}\n")
 
     return Handler
 
 
 def main() -> None:
-    api_key = os.environ.get("GATEWAY_API_KEY", "")
+    # A header cannot carry white space around the key, so a key kept with some (a secret made from a file ends in a
+    # newline) would refuse every request.
+    api_key = os.environ.get("GATEWAY_API_KEY", "").strip()
     if len(api_key) < 16:
         raise SystemExit("GATEWAY_API_KEY must be set (16+ characters); refusing to start without auth")
     ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "8080"))), make_handler(api_key)).serve_forever()

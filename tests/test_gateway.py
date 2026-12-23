@@ -1,10 +1,13 @@
+import io
 import json
 import socket
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
+from unittest import mock
 
 from apps.llm_gateway.guard import ValidationError, redact_output, validate_chat_request
 from apps.llm_gateway import server
@@ -48,6 +51,15 @@ class GuardTests(unittest.TestCase):
     def test_redacts_credentials_in_output(self):
         leaked = "key is AKIA" + "ABCDEFGHIJKLMNOP now"
         self.assertNotIn("AKIA", redact_output(leaked))
+
+    def test_redacts_a_credential_that_follows_text_without_a_space(self):
+        """Chinese and Japanese put no space before a word, and their characters are word characters to \\b."""
+        secrets = ["AKIA" + "ABCDEFGHIJKLMNOP", "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8", "sk-" + "a1B2c3D4" * 4,
+                   "hf_" + "AbCdEfGhIjKlMnOpQrStUvWxYz01234567", "xoxb-" + "1234567890-abcdefghij"]
+        for secret in secrets:
+            for text in ("\u5bc6\u94a5\u662f%s\u3002", "\u30ad\u30fc\u306f%s\u3067\u3059", "cl\u00e9%s"):
+                with self.subTest(prefix=secret[:4], text=text):
+                    self.assertEqual(redact_output(text % secret), text % "[REDACTED]")
 
     def test_a_private_key_is_redacted_whole(self):
         body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7"
@@ -133,11 +145,39 @@ class ServerTests(unittest.TestCase):
             httpd.shutdown()
             httpd.server_close()
 
+    def test_a_client_that_sends_a_byte_at_a_time_is_disconnected(self):
+        """Each byte is a successful read, so a timeout per read alone never ends such a request."""
+        handler = make_handler(TEST_KEY)
+        handler.timeout = 0.5
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        try:
+            for start in (b"GET /", self.chat(b"", length="1000")):  # in the request line, and in the body
+                with self.subTest(start=start[:8]), socket.create_connection(httpd.server_address, timeout=0.1) as sock:
+                    sock.sendall(start)
+                    begun, closed = time.monotonic(), False
+                    while not closed and time.monotonic() - begun < 2:
+                        try:
+                            sock.sendall(b"a")
+                            closed = sock.recv(1024) == b""
+                        except TimeoutError:
+                            continue
+                        except OSError:  # reset: closed with our bytes unread
+                            closed = True
+                    self.assertTrue(closed, "still connected at four times the limit")
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
     def test_a_body_nested_too_deeply_is_a_bad_request(self):
         # Python 3.10-3.13 raise RecursionError decoding this; 3.14 decodes it, and it is not an object. Either way 400.
         status, body = self.raw(self.chat(b"[" * 30000 + b"]" * 30000))
         self.assertEqual(status, 400)
         self.assertIn(json.loads(body)["error"], ("body is nested too deeply", "body must be a JSON object"))
+
+    def test_a_number_too_long_to_convert_is_a_bad_request(self):
+        status, body = self.raw(self.chat(b'{"messages": ' + b"1" * 5000 + b"}"))
+        self.assertEqual((status, json.loads(body)), (400, {"error": "a number in the body has too many digits"}))
 
     def test_a_role_that_is_not_a_string_is_a_bad_request(self):
         for role in ("[]", "{}", '["user"]'):
@@ -145,6 +185,11 @@ class ServerTests(unittest.TestCase):
                 body = b'{"messages": [{"role": ' + role.encode() + b', "content": "hi"}]}'
                 status, reply = self.raw(self.chat(body))
                 self.assertEqual((status, json.loads(reply)), (400, {"error": "unsupported role"}))
+
+    def test_control_characters_in_a_request_are_escaped_in_the_log(self):
+        with mock.patch("sys.stderr", io.StringIO()) as log:
+            self.raw(b"GET /\x1b[2J\x08\x9b HTTP/1.1\r\nHost: x\r\n\r\n")
+        self.assertIn(r"GET /\x1b[2J\x08\x9b HTTP/1.1", log.getvalue())
 
     def test_health(self):
         with urllib.request.urlopen(self.base + "/healthz") as resp:
@@ -169,6 +214,18 @@ class ServerTests(unittest.TestCase):
                 self.assertEqual(self.raw(self.chat(body, auth=auth))[0], 401)
         self.assertEqual(self.raw(self.chat(body, auth=f"bearer {TEST_KEY}"))[0], 200)
 
+    def test_a_key_that_is_not_ascii_opens_the_gateway(self):
+        key = "cl\u00e9-\u00e0-test-0123456789"  # secret-scan:allow
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(key))
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        body = b'{"messages": [{"role": "user", "content": "hi"}]}'
+        with mock.patch.object(self, "httpd", httpd, create=True):
+            for supplied, status in ((key, 200), (key[:-1], 401)):
+                request = self.chat(body, auth="KEY").replace(b"KEY", b"Bearer " + supplied.encode())
+                self.assertEqual(self.raw(request)[0], status)
+
     def test_rejects_invalid_body(self):
         self.assertEqual(self.post({"messages": []})[0], 400)
 
@@ -176,6 +233,22 @@ class ServerTests(unittest.TestCase):
         status, body = self.post({"messages": [{"role": "user", "content": "hello"}]})
         self.assertEqual(status, 200)
         self.assertIn("hello", body["choices"][0]["message"]["content"])
+
+
+class StartTests(unittest.TestCase):
+    def start(self, **env):
+        """The key main() hands to the server for this environment, without serving."""
+        with mock.patch.dict("os.environ", env), mock.patch.object(server, "ThreadingHTTPServer"), \
+                mock.patch.object(server, "make_handler") as made:
+            server.main()
+        return made.call_args.args[0]
+
+    def test_white_space_around_the_key_is_not_part_of_it(self):
+        self.assertEqual(self.start(GATEWAY_API_KEY=f"{TEST_KEY}\n"), TEST_KEY)
+
+    def test_a_key_of_white_space_is_refused(self):
+        with self.assertRaisesRegex(SystemExit, "refusing to start without auth"):
+            self.start(GATEWAY_API_KEY=" " * 20)
 
 
 if __name__ == "__main__":

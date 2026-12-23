@@ -34,6 +34,25 @@ class ManifestTests(unittest.TestCase):
         (self.root / "extra.py").write_text("print('x')")
         self.assertEqual(mm.verify(self.root, self.manifest), ["missing: config.json", "unexpected: extra.py"])
 
+    def test_only_the_manifest_itself_is_left_out(self):
+        """A file of that name in a subdirectory is one of the model's files."""
+        (self.root / "adapter").mkdir()
+        (self.root / "adapter" / "MANIFEST.json").write_text('{"loader": "x"}')
+        self.assertEqual(mm.verify(self.root, self.manifest), ["unexpected: adapter/MANIFEST.json"])
+        manifest = mm.create(self.root)
+        self.assertIn("adapter/MANIFEST.json", manifest["files"])
+        (self.root / "adapter" / "MANIFEST.json").write_text('{"loader": "y"}')
+        self.assertEqual(mm.verify(self.root, manifest), ["modified: adapter/MANIFEST.json"])
+
+    def test_a_linked_directory_is_refused(self):
+        """The files behind it are not hashed, so neither create nor verify can vouch for them."""
+        with tempfile.TemporaryDirectory() as outside:
+            pathlib.Path(outside, "weights.pkl").write_bytes(b"x")
+            (self.root / "extra").symlink_to(outside, target_is_directory=True)
+            self.assertEqual(mm.verify(self.root, self.manifest), ["linked directory, not covered: extra"])
+            with self.assertRaisesRegex(ValueError, "extra"):
+                mm.create(self.root)
+
     def test_pickle_formats_refused(self):
         (self.root / "weights.pkl").write_bytes(b"x")
         with self.assertRaises(ValueError):

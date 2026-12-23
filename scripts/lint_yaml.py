@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Parses every YAML file and applies repo rules (no tabs, workflows declare permissions)."""
+"""Parses every YAML file and applies repo rules (no tabs, workflows declare read-only permissions and do not
+leave their token on disk)."""
 from __future__ import annotations
 
 import pathlib
@@ -17,6 +18,12 @@ def yaml_files():
             yield path
 
 
+def read_only(permissions) -> bool:
+    if isinstance(permissions, dict):
+        return all(access in ("read", "none") for access in permissions.values())
+    return permissions == "read-all"
+
+
 def check(path: pathlib.Path) -> list[str]:
     text = path.read_text()
     rel = path.relative_to(ROOT)
@@ -31,6 +38,13 @@ def check(path: pathlib.Path) -> list[str]:
         for doc in docs:
             if "permissions" not in doc:
                 problems.append(f"{rel}: workflow must declare top-level permissions")
+            elif not read_only(doc["permissions"]):
+                problems.append(f"{rel}: top-level permissions may only read; grant write in the job that needs it")
+            for name, job in (doc.get("jobs") or {}).items():
+                for step in job.get("steps") or []:  # by default checkout leaves the token on disk
+                    if str(step.get("uses", "")).startswith("actions/checkout@") \
+                            and (step.get("with") or {}).get("persist-credentials") is not False:
+                        problems.append(f"{rel}: job {name}: checkout must set persist-credentials: false")
     return problems
 
 

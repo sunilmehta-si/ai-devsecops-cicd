@@ -17,10 +17,14 @@ PIN = re.compile(r"^([A-Za-z0-9._-]+)==(\S+)\s*$")
 
 def overrides(text: str) -> dict[str, str]:
     out = {}
-    for line in text.splitlines():
-        m = PIN.match(line.strip())
-        if m:
-            out[m.group(1).lower()] = m.group(2)
+    for number, raw in enumerate(text.splitlines(), 1):
+        line = re.sub(r"(^|\s)#.*", "", raw).strip()
+        if not line:
+            continue
+        m = PIN.match(line)
+        if not m:  # skipped, it would leave the version with the advisory in the lock
+            raise SystemExit(f"overrides line {number}: {line!r} is not a name==version pin")
+        out[m.group(1).lower()] = m.group(2)
     return out
 
 

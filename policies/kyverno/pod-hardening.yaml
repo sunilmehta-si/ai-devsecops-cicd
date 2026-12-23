@@ -35,16 +35,22 @@ spec:
         has(object.spec.securityContext) && has(object.spec.securityContext.runAsNonRoot) &&
         object.spec.securityContext.runAsNonRoot == true
       message: "The pod securityContext must set runAsNonRoot: true."
+    # A container's own value overrides the pod's, so it may repeat true but not say false.
+    - expression: >-
+        variables.containers.all(c, !has(c.securityContext) || !has(c.securityContext.runAsNonRoot) ||
+          c.securityContext.runAsNonRoot == true)
+      message: "No container, init or ephemeral container may set runAsNonRoot: false."
     - expression: >-
         variables.containers.all(c, has(c.securityContext) &&
           has(c.securityContext.privileged) && c.securityContext.privileged == false &&
           has(c.securityContext.allowPrivilegeEscalation) && c.securityContext.allowPrivilegeEscalation == false &&
           has(c.securityContext.readOnlyRootFilesystem) && c.securityContext.readOnlyRootFilesystem == true &&
           has(c.securityContext.capabilities) && has(c.securityContext.capabilities.drop) &&
-          'ALL' in c.securityContext.capabilities.drop)
+          'ALL' in c.securityContext.capabilities.drop &&
+          (!has(c.securityContext.capabilities.add) || c.securityContext.capabilities.add.size() == 0))
       message: >-
         Every container, init and ephemeral container must set privileged: false, allowPrivilegeEscalation: false,
-        readOnlyRootFilesystem: true and drop ALL capabilities.
+        readOnlyRootFilesystem: true, drop ALL capabilities and add none.
     - expression: >-
         !(has(object.spec.hostNetwork) && object.spec.hostNetwork) &&
         !(has(object.spec.hostPID) && object.spec.hostPID) &&

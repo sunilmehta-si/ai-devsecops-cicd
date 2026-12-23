@@ -34,7 +34,8 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(POLICY.resolve_path("docker/Dockerfile"), "/workspace/docker/Dockerfile")
 
     def test_protected_files_blocked_in_any_case(self):
-        for path in [".ENV", "app/.Env.local", ".Git/config", "x/ID_RSA", ".AWS/credentials"]:
+        for path in [".ENV", "app/.Env.local", ".Git/config", "x/ID_RSA", ".AWS/credentials",
+                     ".\u017fsh/config", "x/id_r\u017fa", ".aw\u017f/config"]:  # U+017F, long s, folds to "s"
             with self.subTest(path=path), self.assertRaises(PolicyDenied):
                 POLICY.resolve_path(path)
 
@@ -68,12 +69,30 @@ class PolicyTests(unittest.TestCase):
             with self.subTest(url=url), self.assertRaises(PolicyDenied):
                 POLICY.check_url(url)
 
+    def test_a_url_python_cannot_parse_is_denied(self):
+        for url in ["https://[::1", "https://api.github.com]/x", "https://api.github.com\u2100/x"]:
+            with self.subTest(url=url):
+                self.assertEqual(dispatch({"tool": "http_get", "args": {"url": url}}, POLICY),
+                                 {"ok": False, "error": "denied: invalid URL"})
+
     def test_malformed_calls(self):
         self.assertFalse(dispatch({"tool": 5}, POLICY)["ok"])
         self.assertFalse(dispatch({"tool": "read_file", "args": "x"}, POLICY)["ok"])
         for call in (None, [], "read_file", ["read_file", {"path": ".env"}]):
             with self.subTest(call=call):
                 self.assertEqual(dispatch(call, POLICY), {"ok": False, "error": "malformed tool call"})
+
+    def test_a_call_without_a_usable_path_or_url_is_malformed(self):
+        for args in ({}, None, [], {"path": None}, {"path": ""}, {"path": [".env"]}, {"path": {"name": ".env"}}, {"path": 7}):
+            for tool in ("read_file", "write_file"):
+                with self.subTest(tool=tool, args=args):
+                    self.assertEqual(dispatch({"tool": tool, "args": args}, POLICY, approved=True),
+                                     {"ok": False, "error": "malformed tool call"})
+        for args in ({}, {"url": None}, {"url": ["https://api.github.com/"]}):
+            with self.subTest(args=args):
+                self.assertEqual(dispatch({"tool": "http_get", "args": args}, POLICY),
+                                 {"ok": False, "error": "malformed tool call"})
+        self.assertTrue(dispatch({"tool": "read_file", "args": {"path": "."}}, POLICY)["ok"])
 
 
 if __name__ == "__main__":
