@@ -68,6 +68,13 @@ class DocumentationTests(unittest.TestCase):
         self.assertLessEqual(named, ids)
 
 
+class EnvExampleTests(unittest.TestCase):
+    def test_it_names_the_variables_the_gateway_reads(self):
+        named = set(re.findall(r"^(\w+)=", (ROOT / ".env.example").read_text(), re.M))
+        read = {name for f in (ROOT / "apps").rglob("*.py") for name in re.findall(r'environ\.get\("(\w+)"', f.read_text())}
+        self.assertEqual(named, read)
+
+
 class ChangelogTests(unittest.TestCase):
     def test_the_newest_entry_is_this_version(self):
         text = (ROOT / "CHANGELOG.md").read_text()
