@@ -71,7 +71,8 @@ def make_handler(api_key: str):
 
         def _authorized(self) -> bool:
             scheme, _, supplied = self.headers.get("Authorization", "").partition(" ")
-            matches = hmac.compare_digest(supplied.strip().encode(), api_key.encode())
+            # http.server reads header bytes as latin-1; back to those bytes, they are the key as the client sent it.
+            matches = hmac.compare_digest(supplied.strip(" \t").encode("latin-1", "replace"), api_key.encode())
             return scheme.lower() == "bearer" and matches
 
         def do_GET(self) -> None:  # noqa: N802
@@ -116,7 +117,9 @@ def make_handler(api_key: str):
 
 
 def main() -> None:
-    api_key = os.environ.get("GATEWAY_API_KEY", "")
+    # A header cannot carry white space around the key, so a key kept with some (a secret made from a file ends in a
+    # newline) would refuse every request.
+    api_key = os.environ.get("GATEWAY_API_KEY", "").strip()
     if len(api_key) < 16:
         raise SystemExit("GATEWAY_API_KEY must be set (16+ characters); refusing to start without auth")
     ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "8080"))), make_handler(api_key)).serve_forever()

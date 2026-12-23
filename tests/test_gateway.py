@@ -214,6 +214,18 @@ class ServerTests(unittest.TestCase):
                 self.assertEqual(self.raw(self.chat(body, auth=auth))[0], 401)
         self.assertEqual(self.raw(self.chat(body, auth=f"bearer {TEST_KEY}"))[0], 200)
 
+    def test_a_key_that_is_not_ascii_opens_the_gateway(self):
+        key = "cl\u00e9-\u00e0-test-0123456789"  # secret-scan:allow
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(key))
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        body = b'{"messages": [{"role": "user", "content": "hi"}]}'
+        with mock.patch.object(self, "httpd", httpd, create=True):
+            for supplied, status in ((key, 200), (key[:-1], 401)):
+                request = self.chat(body, auth="KEY").replace(b"KEY", b"Bearer " + supplied.encode())
+                self.assertEqual(self.raw(request)[0], status)
+
     def test_rejects_invalid_body(self):
         self.assertEqual(self.post({"messages": []})[0], 400)
 
@@ -221,6 +233,22 @@ class ServerTests(unittest.TestCase):
         status, body = self.post({"messages": [{"role": "user", "content": "hello"}]})
         self.assertEqual(status, 200)
         self.assertIn("hello", body["choices"][0]["message"]["content"])
+
+
+class StartTests(unittest.TestCase):
+    def start(self, **env):
+        """The key main() hands to the server for this environment, without serving."""
+        with mock.patch.dict("os.environ", env), mock.patch.object(server, "ThreadingHTTPServer"), \
+                mock.patch.object(server, "make_handler") as made:
+            server.main()
+        return made.call_args.args[0]
+
+    def test_white_space_around_the_key_is_not_part_of_it(self):
+        self.assertEqual(self.start(GATEWAY_API_KEY=f"{TEST_KEY}\n"), TEST_KEY)
+
+    def test_a_key_of_white_space_is_refused(self):
+        with self.assertRaisesRegex(SystemExit, "refusing to start without auth"):
+            self.start(GATEWAY_API_KEY=" " * 20)
 
 
 if __name__ == "__main__":
