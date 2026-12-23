@@ -139,6 +139,10 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn(json.loads(body)["error"], ("body is nested too deeply", "body must be a JSON object"))
 
+    def test_a_number_too_long_to_convert_is_a_bad_request(self):
+        status, body = self.raw(self.chat(b'{"messages": ' + b"1" * 5000 + b"}"))
+        self.assertEqual((status, json.loads(body)), (400, {"error": "a number in the body has too many digits"}))
+
     def test_a_role_that_is_not_a_string_is_a_bad_request(self):
         for role in ("[]", "{}", '["user"]'):
             with self.subTest(role=role):

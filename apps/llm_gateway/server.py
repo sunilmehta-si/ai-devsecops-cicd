@@ -71,6 +71,8 @@ def make_handler(api_key: str):
                 return self._send(400, {"error": "body is nested too deeply"})
             except (json.JSONDecodeError, ValidationError) as exc:
                 return self._send(400, {"error": str(exc)})
+            except ValueError:  # Python refuses to convert an integer of more than 4300 digits
+                return self._send(400, {"error": "a number in the body has too many digits"})
             reply = redact_output(mock_model(messages))
             self._send(200, {"choices": [{"message": {"role": "assistant", "content": reply}}]})
 
