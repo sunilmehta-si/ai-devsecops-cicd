@@ -68,12 +68,9 @@ def scan_line(line: str) -> list[str]:
         return []
     hits = []
     for name, pattern in RULES:
-        match = pattern.search(line)
-        if not match:
-            continue
-        if name == "hardcoded-credential" and PLACEHOLDER.search(match.group(1)):
-            continue
-        hits.append(name)
+        # Every match: a placeholder early in the line says nothing about a credential after it.
+        if any(name != "hardcoded-credential" or not PLACEHOLDER.search(m.group(1)) for m in pattern.finditer(line)):
+            hits.append(name)
     return hits
 
 

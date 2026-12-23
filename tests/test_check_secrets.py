@@ -52,6 +52,10 @@ class ScanLineTests(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertEqual(cs.scan_line(line), [])
 
+    def test_a_placeholder_does_not_hide_a_credential_later_in_the_line(self):
+        line = "{user_password: 'changeme-please', admin_password: 'hunter2hunter2'}"  # secret-scan:allow
+        self.assertEqual(cs.scan_line(line), ["hardcoded-credential"])
+
     def test_allow_marker_suppresses_finding(self):
         self.assertEqual(cs.scan_line(f"x = {FAKE_AWS}  # secret-scan:allow"), [])
 
