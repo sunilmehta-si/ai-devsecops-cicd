@@ -120,6 +120,16 @@ class FilenameTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertTrue(cs.forbidden_name(name))
 
+    def test_forbidden_names_in_any_case(self):
+        """Windows tools write SERVER.PFX and Cert.PEM, and on macOS and Windows .ENV is the file .env names."""
+        for name in ["Server.PEM", "backup/CLIENT.PFX", ".ENV", ".Env.Production", "keys/ID_RSA", "Terraform.TFSTATE",
+                     "tls.Key", "KUBECONFIG"]:
+            with self.subTest(name=name):
+                self.assertTrue(cs.forbidden_name(name))
+        for name in [".ENV.EXAMPLE", "README.MD", "KEYS.md"]:
+            with self.subTest(name=name):
+                self.assertFalse(cs.forbidden_name(name))
+
     def test_allowed_names(self):
         for name in [".env.example", "README.md", "app/main.py"]:
             with self.subTest(name=name):

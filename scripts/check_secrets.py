@@ -93,10 +93,11 @@ def harmless(match: re.Match[str]) -> bool:
 
 
 def forbidden_name(path: str) -> bool:
-    base = path.rsplit("/", 1)[-1]
+    # In lower case: fnmatch.fnmatch ignores case only on Windows, so elsewhere Server.PEM and .ENV were let through.
+    base = path.rsplit("/", 1)[-1].lower()
     if base in FORBIDDEN_ALLOW:
         return False
-    return any(fnmatch.fnmatch(base, pat) for pat in FORBIDDEN_FILES)
+    return any(fnmatch.fnmatchcase(base, pat) for pat in FORBIDDEN_FILES)
 
 
 def git(*args: str) -> str:
