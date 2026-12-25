@@ -71,6 +71,21 @@ class GuardTests(unittest.TestCase):
                 with self.subTest(prefix=secret[:4], text=text):
                     self.assertEqual(redact_output(text % secret), text % "[REDACTED]")
 
+    def test_redacts_a_credential_that_follows_an_escaped_newline_or_tab(self):
+        """A model that prints JSON or code writes a line break as the two characters \\n, and the n is a word
+        character to \\b, so the key after it was not seen to start there."""
+        secrets = ["AKIA" + "ABCDEFGHIJKLMNOP", "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8", "sk-" + "a1B2c3D4" * 4,
+                   "hf_" + "AbCdEfGhIjKlMnOpQrStUvWxYz01234567", "xoxb-" + "1234567890-abcdefghij",
+                   "AIza" + "SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q", "sk_" + "live_" + "4eC39HqLyjWDarjtT1zdp7dc0Q",
+                   "github_pat_" + "11ABCDEFG0" * 2 + "ab_" + "x9Y8z7W6v5" * 6]
+        for secret in secrets:
+            for text in ('{"env": "first\\n%s"}', "printf 'a\\t%s\\n'", '"lines\\r\\n%s"'):
+                with self.subTest(prefix=secret[:4], text=text):
+                    self.assertEqual(redact_output(text % secret), text % "[REDACTED]")
+        for text in ("a\\task-force-of-the-united-nations", "the risk-management-and-compliance-plan"):  # not keys
+            with self.subTest(text=text):
+                self.assertEqual(redact_output(text), text)
+
     def test_a_private_key_is_redacted_whole(self):
         body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7"
         for kind in ("RSA PRIVATE KEY", "PRIVATE KEY", "ENCRYPTED PRIVATE KEY", "DSA PRIVATE KEY", "PGP PRIVATE KEY BLOCK"):
