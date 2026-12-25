@@ -48,6 +48,16 @@ class WorkflowTests(unittest.TestCase):
             with self.subTest(workflow=bad[-60:]):
                 self.assertEqual(self.check(bad), problem)
 
+    def test_the_checkout_action_is_known_in_any_case(self):
+        """GitHub does not tell Actions/Checkout from actions/checkout, so neither may the rule."""
+        good = WORKFLOW.replace("{permissions}", "permissions: {}")
+        for name in ("Actions/Checkout", "actions/Checkout", "ACTIONS/CHECKOUT"):
+            with self.subTest(uses=name):
+                keeps = good.replace("actions/checkout", name).split("        with:")[0]
+                self.assertEqual(self.check(keeps),
+                                 [".github/workflows/x.yml: job a: checkout must set persist-credentials: false"])
+                self.assertEqual(self.check(good.replace("actions/checkout", name)), [])
+
 
 if __name__ == "__main__":
     unittest.main()
