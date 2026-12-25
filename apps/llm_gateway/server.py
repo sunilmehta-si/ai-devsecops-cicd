@@ -17,6 +17,8 @@ MAX_BODY_BYTES = 64 * 1024
 # A client gets this long, in seconds, to send its whole request. Without it a client that sends headers and then
 # nothing, or a byte every few seconds, holds a thread forever, and enough of them exhaust the server.
 READ_TIMEOUT_SECONDS = 10.0
+# After a refusal sent with the body unread, this much of what the client still sends is read and dropped.
+MAX_DISCARD_BYTES = 1024 * 1024
 
 
 class RequestReader(io.RawIOBase):
@@ -69,6 +71,23 @@ def make_handler(api_key: str):
             self.end_headers()
             self.wfile.write(data)
 
+        def _refuse(self, status: int, body: dict, headers: dict[str, str] | None = None) -> None:
+            """Answers a request whose body has not been read. A socket closed with bytes unread resets the
+            connection, and the client gets the reset in place of the answer: a wrong key sent with a 60 KB prompt
+            saw a broken connection, not a 401. So after the answer this end stops sending, and what the client
+            sends is read and dropped until it closes, up to MAX_DISCARD_BYTES and the time a request is given."""
+            self._send(status, body, headers)
+            try:
+                self.connection.shutdown(socket.SHUT_WR)
+                left = MAX_DISCARD_BYTES
+                while left > 0:
+                    chunk = self.rfile.read1(min(left, 65536))
+                    if not chunk:
+                        break
+                    left -= len(chunk)
+            except OSError:  # the time is up, or the client is gone
+                pass
+
         def _authorized(self) -> bool:
             scheme, _, supplied = self.headers.get("Authorization", "").partition(" ")
             # http.server reads header bytes as latin-1; back to those bytes, they are the key as the client sent it.
@@ -83,18 +102,18 @@ def make_handler(api_key: str):
 
         def do_POST(self) -> None:  # noqa: N802
             if self.path != "/v1/chat/completions":
-                return self._send(404, {"error": "not found"})
+                return self._refuse(404, {"error": "not found"})
             if not self._authorized():
                 # RFC 9110 15.5.2: a 401 must say which scheme the server accepts.
-                return self._send(401, {"error": "unauthorized"}, {"WWW-Authenticate": "Bearer"})
+                return self._refuse(401, {"error": "unauthorized"}, {"WWW-Authenticate": "Bearer"})
             if self.headers.get("Content-Length") is None:  # a chunked body, say: this server reads by length only
-                return self._send(411, {"error": "Content-Length required"})
+                return self._refuse(411, {"error": "Content-Length required"})
             try:
                 length = int(self.headers["Content-Length"])
             except ValueError:
-                return self._send(400, {"error": "invalid Content-Length"})
+                return self._refuse(400, {"error": "invalid Content-Length"})
             if length <= 0 or length > MAX_BODY_BYTES:
-                return self._send(413, {"error": "invalid body size"})
+                return self._refuse(413, {"error": "invalid body size"})
             try:
                 messages = validate_chat_request(json.loads(self.rfile.read(length)))
             except UnicodeDecodeError:

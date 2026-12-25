@@ -169,6 +169,42 @@ class ServerTests(unittest.TestCase):
             httpd.shutdown()
             httpd.server_close()
 
+    def test_a_refusal_reaches_a_client_that_sent_a_long_body(self):
+        """The gateway refuses a wrong key, an unknown path or too long a body without reading the body. Closed with
+        those bytes unread the connection is reset, and the client gets a broken connection in place of the answer."""
+        prompt = b'{"messages": [{"role": "user", "content": "' + b"a" * 60_000 + b'"}]}'  # under the 64 KB limit
+        cases = {"wrong key": (401, self.chat(prompt, auth="Bearer wrong-key")),
+                 "unknown path": (404, self.chat(prompt).replace(b"/v1/chat/completions", b"/v1/completions", 1)),
+                 "too long": (413, self.chat(b"a" * 200_000)),
+                 "length not a number": (400, self.chat(prompt, length="ten"))}
+        for label, (status, request) in cases.items():
+            with self.subTest(refused=label):
+                self.assertEqual(self.raw(request)[0], status)
+
+    def test_a_refused_client_that_stays_connected_is_let_go_at_the_deadline(self):
+        """After a refusal the gateway reads what the client still sends; a client that neither sends nor closes
+        must not hold the thread past the time a request is given."""
+        finished = threading.Event()
+
+        class Handler(make_handler(TEST_KEY)):
+            timeout = 0.3
+
+            def finish(self) -> None:
+                super().finish()
+                finished.set()
+
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        with socket.create_connection(httpd.server_address, timeout=5) as sock:
+            sock.sendall(self.chat(b"{}", auth="Bearer wrong-key"))
+            data = b""
+            while chunk := sock.recv(65536):  # the answer, then the end of what the server sends
+                data += chunk
+            self.assertEqual(data.split()[1], b"401")
+            self.assertTrue(finished.wait(3), "the handler still waits for a client that never closes")
+
     def test_a_body_nested_too_deeply_is_a_bad_request(self):
         # Python 3.10-3.13 raise RecursionError decoding this; 3.14 decodes it, and it is not an object. Either way 400.
         status, body = self.raw(self.chat(b"[" * 30000 + b"]" * 30000))
