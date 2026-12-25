@@ -1,0 +1,3 @@
+# A line of test input, not a credential: a JSON list that the scanner under test must not report
+# (tests/test_check_secrets.py, "0123456789abcdef" after the words token and password).
+9ca16a4076d5cf4766b5a317fb96970c985ec110:tests/test_check_secrets.py:generic-api-key:54
