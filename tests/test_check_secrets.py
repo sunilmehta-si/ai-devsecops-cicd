@@ -33,6 +33,15 @@ class ScanLineTests(unittest.TestCase):
             with self.subTest(label=label):
                 self.assertIn(label, cs.scan_line(f"value = {value}"))
 
+    def test_detects_a_google_api_key_that_ends_in_a_hyphen(self):
+        """The last of its 39 characters may be "-", and \\b finds no word boundary between a hyphen and a quote."""
+        for last in ("Q", "_", "-"):
+            key = "AIza" + "SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6" + last
+            for line in (f'GOOGLE_KEY="{key}"', f"key: {key}", f"https://maps.example/api?key={key}&v=3"):
+                with self.subTest(last=last, line=line[:12]):
+                    self.assertIn("google-api-key", cs.scan_line(line))
+        self.assertNotIn("google-api-key", cs.scan_line("AIza" + "SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9"))  # longer: not a key
+
     def test_detects_every_kind_of_private_key_block(self):
         for kind in ("ENCRYPTED PRIVATE KEY", "PRIVATE KEY", "EC PRIVATE KEY", "PGP PRIVATE KEY BLOCK"):
             with self.subTest(kind=kind):
