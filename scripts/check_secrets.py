@@ -43,7 +43,10 @@ RULES: list[tuple[str, re.Pattern[str]]] = [
             r"(?i)(?:password|passwd|secret|token(?!i[sz])|api[_-]?key|access[_-]?key)[a-z0-9_.-]{0,64}"
             # The name may be in quotes of its own, as a JSON or dictionary key and as a subscript: "password": "..."
             # and env["API_TOKEN"] = "..." end the name with a quote, or a quote and a bracket, before the : or =.
-            r"(?P<quoted>['\"]?)\]?\s*[:=]\s*['\"](?P<value>[^'\"\s]{12,})['\"]"
+            r"(?P<quoted>['\"]?)\]?"
+            # Between the name and the value: a declared type (key: str = "...", token: &str = "..."), then = or :,
+            # Go's := or the => of a PHP or Ruby map.
+            r"(?:\s*:\s*&?[a-z_][\w.<>\[\], |?]{0,40}?)?\s*(?::=|=>|[:=])\s*['\"](?P<value>[^'\"\s]{12,})['\"]"
         ),
     ),
 ]

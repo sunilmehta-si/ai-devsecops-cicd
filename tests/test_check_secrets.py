@@ -58,6 +58,21 @@ class ScanLineTests(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertEqual(cs.scan_line(line), [])
 
+    def test_detects_a_credential_however_the_language_assigns_it(self):
+        """Go declares with :=, PHP and Ruby map with =>, and typed languages put the type between name and value."""
+        value = "hunter2" * 3
+        for line in (f'password := "{value}"', f"'db_password' => '{value}',", f':api_key => "{value}"',
+                     f'API_KEY: str = "{value}"', f'password: Optional[str] = "{value}"',
+                     f'const apiKey: string = "{value}";', f'val password: String = "{value}"',
+                     f'let token: &str = "{value}";'):
+            with self.subTest(line=line):
+                self.assertEqual(cs.scan_line(line), ["hardcoded-credential"])
+        for line in ('password := os.Getenv("DATABASE_PASSWORD")', 'token: str = os.environ["GATEWAY_API_TOKEN"]',
+                     "'password' => env('DATABASE_PASSWORD'),", 'password: str = "<set-in-secret-manager>"',
+                     'tokens.map(token => "t-" + token)'):
+            with self.subTest(line=line):
+                self.assertEqual(cs.scan_line(line), [])
+
     def test_ignores_placeholders_and_references(self):
         for line in [
             'api_key = "your-api-key-goes-here"',
