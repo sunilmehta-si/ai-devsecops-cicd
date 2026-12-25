@@ -43,7 +43,10 @@ def create(root: pathlib.Path) -> dict:
 
 
 def verify(root: pathlib.Path, manifest: dict) -> list[str]:
-    expected, actual = manifest["files"], {str(p.relative_to(root)): digest(p) for p in files_in(root)}
+    expected = manifest.get("files") if isinstance(manifest, dict) else None
+    if not isinstance(expected, dict):  # another file of that name, or one cut short
+        raise ValueError("has no map of files")
+    actual = {str(p.relative_to(root)): digest(p) for p in files_in(root)}
     problems = [f"modified: {n}" for n in expected if n in actual and actual[n] != expected[n]]
     problems += [f"missing: {n}" for n in expected if n not in actual]
     problems += [f"unexpected: {n}" for n in actual if n not in expected]
@@ -59,6 +62,9 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("directory", type=pathlib.Path)
     args = parser.parse_args(argv)
     manifest_path = args.directory / "MANIFEST.json"
+    if not args.directory.is_dir():
+        print(f"{args.directory} is not a directory", file=sys.stderr)
+        return 1
     if args.cmd == "create":
         try:
             manifest_path.write_text(json.dumps(create(args.directory), indent=2, sort_keys=True))
@@ -67,7 +73,17 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(f"wrote {manifest_path}")
         return 0
-    problems = verify(args.directory, json.loads(manifest_path.read_text()))
+    try:
+        problems = verify(args.directory, json.loads(manifest_path.read_text()))
+    except OSError as exc:
+        print(f"cannot read {manifest_path}: {exc.strerror}", file=sys.stderr)
+        return 1
+    except json.JSONDecodeError as exc:
+        print(f"{manifest_path} is not JSON: {exc}", file=sys.stderr)
+        return 1
+    except ValueError as exc:
+        print(f"{manifest_path} {exc}", file=sys.stderr)
+        return 1
     for problem in problems:
         print(problem, file=sys.stderr)
     print("manifest verified" if not problems else "manifest verification FAILED")
