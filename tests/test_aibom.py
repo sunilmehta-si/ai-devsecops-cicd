@@ -78,6 +78,15 @@ class InventoryTests(unittest.TestCase):
                 self.assertEqual((status, components), (1, None))
                 self.assertIn(f"m: version must be in quotes, YAML read it as {read}\n", err)
 
+    def test_two_models_may_not_share_an_id(self):
+        """The id becomes the component's bom-ref, which CycloneDX requires to be unique within a document."""
+        second = self.entry(name="Another").replace("models:\n", "")
+        status, err, components = self.run_inventory(self.entry() + second)
+        self.assertEqual((status, components), (1, None))
+        self.assertEqual(err, "m: id is used by 2 models\n")
+        status, _, components = self.run_inventory(self.entry() + second.replace("id: m", "id: n"))
+        self.assertEqual((status, [c["bom-ref"] for c in components]), (0, ["m", "n"]))
+
 
 class PathTests(unittest.TestCase):
     def test_a_path_that_is_not_a_file_of_the_repository_is_a_problem(self):

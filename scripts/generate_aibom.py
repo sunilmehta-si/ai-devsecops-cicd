@@ -78,6 +78,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     entries = (yaml.safe_load(pathlib.Path(args.inventory).read_text()) or {}).get("models", [])
     problems = [p for e in entries for p in validate(e)]
+    # An id becomes the component's bom-ref, and CycloneDX requires every bom-ref to be unique within the document.
+    ids = [str(e["id"]) for e in entries if e.get("id")]
+    problems += [f"{i}: id is used by {ids.count(i)} models" for i in sorted(set(ids)) if ids.count(i) > 1]
     if problems:
         print("\n".join(problems), file=sys.stderr)
         return 1
