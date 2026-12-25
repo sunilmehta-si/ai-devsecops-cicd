@@ -7,7 +7,9 @@ from typing import Any
 MAX_MESSAGES = 32
 MAX_CHARS_PER_MESSAGE = 4000
 ALLOWED_ROLES = {"system", "user", "assistant"}
-CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+# Every control character except tab and the line breaks (\n, \r and U+0085). U+0080-U+009F are controls as much as
+# those below space: U+009B alone starts a terminal escape sequence, as ESC [ does.
+CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x84\x86-\x9f]")
 # Characters a reader does not see but a model reads. Unicode tag characters (U+E0000-U+E007F) mirror ASCII, so
 # whole instructions can be hidden in them ("ASCII smuggling"); bidirectional overrides make text display in a
 # different order than it is read; zero-width spaces split words that a filter would match. Zero-width joiner and
