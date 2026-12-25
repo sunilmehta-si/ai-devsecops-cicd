@@ -1,3 +1,5 @@
-# A line of test input, not a credential: a JSON list that the scanner under test must not report
-# (tests/test_check_secrets.py, "0123456789abcdef" after the words token and password).
+# Test input for this repository own scanner, not a credential: a JSON list of sixteen hex digits that the
+# scanner under test must leave alone.
 9ca16a4076d5cf4766b5a317fb96970c985ec110:tests/test_check_secrets.py:generic-api-key:54
+# The first version of this file quoted that test input in a comment.
+29de4f690eb0210aaf18b7bb966d16df004cb513:.gitleaksignore:generic-api-key:2
