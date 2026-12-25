@@ -41,12 +41,17 @@ RULES: list[tuple[str, re.Pattern[str]]] = [
         re.compile(
             # A tokenizer (tokenization, tokeniser) is not a token: its name is in every model's configuration.
             r"(?i)(?:password|passwd|secret|token(?!i[sz])|api[_-]?key|access[_-]?key)[a-z0-9_.-]{0,64}"
-            r"\s*[:=]\s*['\"]([^'\"\s]{12,})['\"]"
+            # The name may be in quotes of its own, as a JSON or dictionary key and as a subscript: "password": "..."
+            # and env["API_TOKEN"] = "..." end the name with a quote, or a quote and a bracket, before the : or =.
+            r"(?P<quoted>['\"]?)\]?\s*[:=]\s*['\"](?P<value>[^'\"\s]{12,})['\"]"
         ),
     ),
 ]
 
 PLACEHOLDER = re.compile(r"(?i)(example|changeme|placeholder|dummy|your[_-]|<[^>]+>|\$\{|\$\(|x{4,}|\*{4,}|redacted)")
+# Under a name in quotes the value is often the name of something else: "token_type": "access_token" in every OAuth
+# answer, "secret_name": "gateway-api-key". Lower-case words joined by _ or - are taken for such a name there.
+WORDS = re.compile(r"[a-z]+(?:[_-][a-z]+)+")
 
 FORBIDDEN_FILES = [
     ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "id_rsa*", "id_ed25519*", "id_ecdsa*", "id_dsa*",
@@ -73,9 +78,15 @@ def scan_line(line: str) -> list[str]:
     hits = []
     for name, pattern in RULES:
         # Every match: a placeholder early in the line says nothing about a credential after it.
-        if any(name != "hardcoded-credential" or not PLACEHOLDER.search(m.group(1)) for m in pattern.finditer(line)):
+        if any(name != "hardcoded-credential" or not harmless(m) for m in pattern.finditer(line)):
             hits.append(name)
     return hits
+
+
+def harmless(match: re.Match[str]) -> bool:
+    """Whether what the hardcoded-credential rule matched is a placeholder or a reference, not a credential."""
+    value = match.group("value")
+    return bool(PLACEHOLDER.search(value) or (match.group("quoted") and WORDS.fullmatch(value)))
 
 
 def forbidden_name(path: str) -> bool:

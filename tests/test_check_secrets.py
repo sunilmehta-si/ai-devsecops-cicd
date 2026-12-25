@@ -43,6 +43,21 @@ class ScanLineTests(unittest.TestCase):
         line = 'db_password = "hunter2hunter2hunter2"'  # secret-scan:allow
         self.assertIn("hardcoded-credential", cs.scan_line(line))
 
+    def test_detects_a_credential_under_a_name_in_quotes(self):
+        """JSON, a dictionary and a subscript put the name in quotes, which end before the colon or the equals sign."""
+        value = "hunter2" * 3
+        for line in (f'"password": "{value}"', f"  'api_key': '{value}',", f'config["db_password"] = "{value}"',
+                     f"os.environ['API_TOKEN'] = '{value}'", f'{{"user": "admin", "secret": "{value}"}}'):
+            with self.subTest(line=line):
+                self.assertEqual(cs.scan_line(line), ["hardcoded-credential"])
+        for line in ('"api_key": "your-api-key-goes-here"', '"token": "${GITHUB_TOKEN}"', '"password": "short"',
+                     '"password_help": "At least twelve characters"', '["token", "password", "0123456789abcdef"]',
+                     # The value names something: the kind of token, a Kubernetes secret, a case of this repository.
+                     '"token_type": "access_token"', '"secret_name": "gateway-api-key"',
+                     '"synth_secret": "github_fine_grained"'):
+            with self.subTest(line=line):
+                self.assertEqual(cs.scan_line(line), [])
+
     def test_ignores_placeholders_and_references(self):
         for line in [
             'api_key = "your-api-key-goes-here"',
