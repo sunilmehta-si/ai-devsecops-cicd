@@ -34,6 +34,10 @@ def validate(entry: dict) -> list[str]:
     for key in ("id", "name", "version", "source", "license", "serialization"):
         if not entry.get(key):
             problems.append(f"{ident}: missing {key}")
+    # Without quotes YAML reads 1.10 as the number 1.1, 010 as 8 and 1_0 as 10, and the bill of materials would name
+    # a version that is not the model's.
+    if isinstance(entry.get("version"), (int, float)):
+        problems.append(f"{ident}: version must be in quotes, YAML read it as {entry['version']!r}")
     source = str(entry.get("source", ""))
     if source and source != FIRST_PARTY and not source.startswith(TRUSTED_HOSTS):
         problems.append(f"{ident}: source {source!r} is not in the trusted list")

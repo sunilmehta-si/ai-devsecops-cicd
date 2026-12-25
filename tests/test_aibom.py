@@ -52,6 +52,33 @@ class ValidationTests(unittest.TestCase):
         self.assertTrue(any("license" in p for p in aibom.validate(bad)))
 
 
+class InventoryTests(unittest.TestCase):
+    """models.yaml as YAML reads it, through the command."""
+
+    def run_inventory(self, text: str) -> tuple[int, str, list[dict] | None]:
+        with tempfile.TemporaryDirectory() as tmp:
+            inventory, out = pathlib.Path(tmp, "models.yaml"), pathlib.Path(tmp, "bom.json")
+            inventory.write_text(text)
+            with contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()):
+                status = aibom.main(["--inventory", str(inventory), "--output", str(out)])
+            return status, err.getvalue(), json.loads(out.read_text())["components"] if out.exists() else None
+
+    def entry(self, **changes) -> str:
+        fields = {**GOOD, "version": '"1.10"', **changes}
+        return "models:\n- " + "\n  ".join(f"{key}: {value}" for key, value in fields.items()) + "\n"
+
+    def test_a_version_yaml_reads_as_a_number_is_refused(self):
+        """Without quotes 1.10 is the number 1.1 to YAML, and the bill of materials named a version that is not the
+        model's."""
+        status, _, components = self.run_inventory(self.entry())
+        self.assertEqual((status, components[0]["version"]), (0, "1.10"))
+        for written, read in (("1.10", "1.1"), ("2.0", "2.0"), ("3", "3"), ("010", "8"), ("1_0", "10"), ("yes", "True")):
+            with self.subTest(version=written):
+                status, err, components = self.run_inventory(self.entry(version=written))
+                self.assertEqual((status, components), (1, None))
+                self.assertIn(f"m: version must be in quotes, YAML read it as {read}\n", err)
+
+
 class PathTests(unittest.TestCase):
     def test_a_path_that_is_not_a_file_of_the_repository_is_a_problem(self):
         for value in (None, "", 5, "apps", "apps/no-such-model.bin", "../outside.bin", __file__ + "/../../../..", "/etc/hosts"):
