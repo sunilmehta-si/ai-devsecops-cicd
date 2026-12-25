@@ -39,7 +39,8 @@ RULES: list[tuple[str, re.Pattern[str]]] = [
         # name and read to the end of the run: 40 KB on one line took 20 seconds, 1 MB hours.
         "hardcoded-credential",
         re.compile(
-            r"(?i)(?:password|passwd|secret|token|api[_-]?key|access[_-]?key)[a-z0-9_.-]{0,64}"
+            # A tokenizer (tokenization, tokeniser) is not a token: its name is in every model's configuration.
+            r"(?i)(?:password|passwd|secret|token(?!i[sz])|api[_-]?key|access[_-]?key)[a-z0-9_.-]{0,64}"
             r"\s*[:=]\s*['\"]([^'\"\s]{12,})['\"]"
         ),
     ),

@@ -68,6 +68,17 @@ class ScanLineTests(unittest.TestCase):
         line = "0123456789abcdef" * 2000 + ' db.password = "hunter2hunter2hunter2"'  # secret-scan:allow
         self.assertEqual(cs.scan_line(line), ["hardcoded-credential"])
 
+    def test_a_tokenizer_is_not_a_token(self):
+        """The name of a model's tokenizer is in every LLM configuration, and "token" is only how the word starts."""
+        for line in ('tokenizer = "bert-base-uncased"', 'tokenizer_class: "PreTrainedTokenizerFast"',
+                     'TOKENIZER_NAME = "sentence-transformers/all-MiniLM-L6-v2"', "tokenization = 'whitespace-and-punct'",
+                     'tokeniser: "cl100k_base_tiktoken"'):
+            with self.subTest(line=line):
+                self.assertEqual(cs.scan_line(line), [])
+        for line in ('tokenizer_token = "hunter2hunter2hunter2"', 'hf_token = "hunter2hunter2hunter2"'):  # secret-scan:allow
+            with self.subTest(line=line):
+                self.assertEqual(cs.scan_line(line), ["hardcoded-credential"])
+
     def test_allow_marker_suppresses_finding(self):
         self.assertEqual(cs.scan_line(f"x = {FAKE_AWS}  # secret-scan:allow"), [])
 
