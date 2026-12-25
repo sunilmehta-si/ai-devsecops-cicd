@@ -4,6 +4,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -54,6 +55,17 @@ class ScanLineTests(unittest.TestCase):
 
     def test_a_placeholder_does_not_hide_a_credential_later_in_the_line(self):
         line = "{user_password: 'changeme-please', admin_password: 'hunter2hunter2'}"  # secret-scan:allow
+        self.assertEqual(cs.scan_line(line), ["hardcoded-credential"])
+
+    def test_a_long_line_is_scanned_in_time_that_grows_with_its_length(self):
+        """An image in base64, a hex dump or a minified bundle is one line of name characters. The credential rule
+        looked for a name from every character of it to its end: these two lines took 13 seconds each, 1 MB hours."""
+        for label, line in (("hex", "0123456789abcdef" * 2000), ("names", "token" * 600)):
+            with self.subTest(line=label):
+                start = time.perf_counter()
+                self.assertEqual(cs.scan_line(line), [])
+                self.assertLess(time.perf_counter() - start, 2)
+        line = "0123456789abcdef" * 2000 + ' db.password = "hunter2hunter2hunter2"'  # secret-scan:allow
         self.assertEqual(cs.scan_line(line), ["hardcoded-credential"])
 
     def test_allow_marker_suppresses_finding(self):

@@ -34,9 +34,12 @@ RULES: list[tuple[str, re.Pattern[str]]] = [
     ("private-key-block", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY")),
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
     (
+        # The search starts at the word itself, and the rest of the name is bounded. With "[a-z0-9_.-]*" on both sides
+        # every character of a long run of name characters (base64, hex, a minified bundle) was tried as the start of a
+        # name and read to the end of the run: 40 KB on one line took 20 seconds, 1 MB hours.
         "hardcoded-credential",
         re.compile(
-            r"(?i)[a-z0-9_.-]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key)[a-z0-9_.-]*"
+            r"(?i)(?:password|passwd|secret|token|api[_-]?key|access[_-]?key)[a-z0-9_.-]{0,64}"
             r"\s*[:=]\s*['\"]([^'\"\s]{12,})['\"]"
         ),
     ),
