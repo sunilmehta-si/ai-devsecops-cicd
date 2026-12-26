@@ -66,6 +66,17 @@
   now, and a test keeps the two equal.
 - Gateway: a chunked body, sent without `Content-Length`, was answered 413 "invalid body size". It is a 411
   "Content-Length required" now, which says what to change.
+- Secret scanner: a long line of letters and digits (base64, a minified bundle) is scanned in a moment; 40 KB on one
+  line took 20 seconds. A credential under a name in quotes (`"password": "..."`), or assigned with `:=`, `=>` or a
+  declared type, is found, and so is a Google API key that ends in a hyphen. A tokenizer's name is not a token. A
+  forbidden file name is forbidden in any case (`Server.PEM`, `.ENV`).
+- Gateway: a refusal reaches a client that sent a long body; a wrong key with a 60 KB prompt got a connection reset
+  in place of its 401. Control characters U+0080 to U+009F are stripped from prompts, and a key right after a `\n`
+  or `\t` written as an escape in model output is redacted.
+- AI-BOM: a version YAML read as a number (`1.10` became `1.1`) is refused with a message to quote it, and two
+  models with the same id are refused.
+- YAML lint: `Actions/Checkout`, in any case, must drop the token like `actions/checkout`. Model manifest: a missing
+  or malformed manifest is a message, not a traceback.
 
 ### Added
 - The AI security corpus has 27 cases, up from 24.

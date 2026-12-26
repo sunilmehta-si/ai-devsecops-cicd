@@ -42,7 +42,8 @@ def check(path: pathlib.Path) -> list[str]:
                 problems.append(f"{rel}: top-level permissions may only read; grant write in the job that needs it")
             for name, job in (doc.get("jobs") or {}).items():
                 for step in job.get("steps") or []:  # by default checkout leaves the token on disk
-                    if str(step.get("uses", "")).startswith("actions/checkout@") \
+                    # In lower case: GitHub runs Actions/Checkout as the same action.
+                    if str(step.get("uses", "")).lower().startswith("actions/checkout@") \
                             and (step.get("with") or {}).get("persist-credentials") is not False:
                         problems.append(f"{rel}: job {name}: checkout must set persist-credentials: false")
     return problems

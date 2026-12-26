@@ -4,6 +4,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -32,6 +33,15 @@ class ScanLineTests(unittest.TestCase):
             with self.subTest(label=label):
                 self.assertIn(label, cs.scan_line(f"value = {value}"))
 
+    def test_detects_a_google_api_key_that_ends_in_a_hyphen(self):
+        """The last of its 39 characters may be "-", and \\b finds no word boundary between a hyphen and a quote."""
+        for last in ("Q", "_", "-"):
+            key = "AIza" + "SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6" + last
+            for line in (f'GOOGLE_KEY="{key}"', f"key: {key}", f"https://maps.example/api?key={key}&v=3"):
+                with self.subTest(last=last, line=line[:12]):
+                    self.assertIn("google-api-key", cs.scan_line(line))
+        self.assertNotIn("google-api-key", cs.scan_line("AIza" + "SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9"))  # longer: not a key
+
     def test_detects_every_kind_of_private_key_block(self):
         for kind in ("ENCRYPTED PRIVATE KEY", "PRIVATE KEY", "EC PRIVATE KEY", "PGP PRIVATE KEY BLOCK"):
             with self.subTest(kind=kind):
@@ -41,6 +51,36 @@ class ScanLineTests(unittest.TestCase):
     def test_detects_hardcoded_credential_assignment(self):
         line = 'db_password = "hunter2hunter2hunter2"'  # secret-scan:allow
         self.assertIn("hardcoded-credential", cs.scan_line(line))
+
+    def test_detects_a_credential_under_a_name_in_quotes(self):
+        """JSON, a dictionary and a subscript put the name in quotes, which end before the colon or the equals sign."""
+        value = "hunter2" * 3
+        for line in (f'"password": "{value}"', f"  'api_key': '{value}',", f'config["db_password"] = "{value}"',
+                     f"os.environ['API_TOKEN'] = '{value}'", f'{{"user": "admin", "secret": "{value}"}}'):
+            with self.subTest(line=line):
+                self.assertEqual(cs.scan_line(line), ["hardcoded-credential"])
+        for line in ('"api_key": "your-api-key-goes-here"', '"token": "${GITHUB_TOKEN}"', '"password": "short"',
+                     '"password_help": "At least twelve characters"', '["token", "password", "0123456789abcdef"]',
+                     # The value names something: the kind of token, a Kubernetes secret, a case of this repository.
+                     '"token_type": "access_token"', '"secret_name": "gateway-api-key"',
+                     '"synth_secret": "github_fine_grained"'):
+            with self.subTest(line=line):
+                self.assertEqual(cs.scan_line(line), [])
+
+    def test_detects_a_credential_however_the_language_assigns_it(self):
+        """Go declares with :=, PHP and Ruby map with =>, and typed languages put the type between name and value."""
+        value = "hunter2" * 3
+        for line in (f'password := "{value}"', f"'db_password' => '{value}',", f':api_key => "{value}"',
+                     f'API_KEY: str = "{value}"', f'password: Optional[str] = "{value}"',
+                     f'const apiKey: string = "{value}";', f'val password: String = "{value}"',
+                     f'let token: &str = "{value}";'):
+            with self.subTest(line=line):
+                self.assertEqual(cs.scan_line(line), ["hardcoded-credential"])
+        for line in ('password := os.Getenv("DATABASE_PASSWORD")', 'token: str = os.environ["GATEWAY_API_TOKEN"]',
+                     "'password' => env('DATABASE_PASSWORD'),", 'password: str = "<set-in-secret-manager>"',
+                     'tokens.map(token => "t-" + token)'):
+            with self.subTest(line=line):
+                self.assertEqual(cs.scan_line(line), [])
 
     def test_ignores_placeholders_and_references(self):
         for line in [
@@ -56,6 +96,28 @@ class ScanLineTests(unittest.TestCase):
         line = "{user_password: 'changeme-please', admin_password: 'hunter2hunter2'}"  # secret-scan:allow
         self.assertEqual(cs.scan_line(line), ["hardcoded-credential"])
 
+    def test_a_long_line_is_scanned_in_time_that_grows_with_its_length(self):
+        """An image in base64, a hex dump or a minified bundle is one line of name characters. The credential rule
+        looked for a name from every character of it to its end: these two lines took 13 seconds each, 1 MB hours."""
+        for label, line in (("hex", "0123456789abcdef" * 2000), ("names", "token" * 600)):
+            with self.subTest(line=label):
+                start = time.perf_counter()
+                self.assertEqual(cs.scan_line(line), [])
+                self.assertLess(time.perf_counter() - start, 2)
+        line = "0123456789abcdef" * 2000 + ' db.password = "hunter2hunter2hunter2"'  # secret-scan:allow
+        self.assertEqual(cs.scan_line(line), ["hardcoded-credential"])
+
+    def test_a_tokenizer_is_not_a_token(self):
+        """The name of a model's tokenizer is in every LLM configuration, and "token" is only how the word starts."""
+        for line in ('tokenizer = "bert-base-uncased"', 'tokenizer_class: "PreTrainedTokenizerFast"',
+                     'TOKENIZER_NAME = "sentence-transformers/all-MiniLM-L6-v2"', "tokenization = 'whitespace-and-punct'",
+                     'tokeniser: "cl100k_base_tiktoken"'):
+            with self.subTest(line=line):
+                self.assertEqual(cs.scan_line(line), [])
+        for line in ('tokenizer_token = "hunter2hunter2hunter2"', 'hf_token = "hunter2hunter2hunter2"'):  # secret-scan:allow
+            with self.subTest(line=line):
+                self.assertEqual(cs.scan_line(line), ["hardcoded-credential"])
+
     def test_allow_marker_suppresses_finding(self):
         self.assertEqual(cs.scan_line(f"x = {FAKE_AWS}  # secret-scan:allow"), [])
 
@@ -66,6 +128,16 @@ class FilenameTests(unittest.TestCase):
                      "keys/id_ecdsa", "keys/id_dsa"]:
             with self.subTest(name=name):
                 self.assertTrue(cs.forbidden_name(name))
+
+    def test_forbidden_names_in_any_case(self):
+        """Windows tools write SERVER.PFX and Cert.PEM, and on macOS and Windows .ENV is the file .env names."""
+        for name in ["Server.PEM", "backup/CLIENT.PFX", ".ENV", ".Env.Production", "keys/ID_RSA", "Terraform.TFSTATE",
+                     "tls.Key", "KUBECONFIG"]:
+            with self.subTest(name=name):
+                self.assertTrue(cs.forbidden_name(name))
+        for name in [".ENV.EXAMPLE", "README.MD", "KEYS.md"]:
+            with self.subTest(name=name):
+                self.assertFalse(cs.forbidden_name(name))
 
     def test_allowed_names(self):
         for name in [".env.example", "README.md", "app/main.py"]:

@@ -25,7 +25,8 @@ RULES: list[tuple[str, re.Pattern[str]]] = [
     ("github-token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b")),
     ("github-fine-grained-token", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{50,}\b")),
     ("slack-token", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}\b")),
-    ("google-api-key", re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b")),
+    # Not \b at the end: the last character may be "-", and after a hyphen a quote or a space is no word boundary.
+    ("google-api-key", re.compile(r"\bAIza[0-9A-Za-z_\-]{35}(?![0-9A-Za-z_\-])")),
     ("anthropic-api-key", re.compile(r"\bsk-ant-[A-Za-z0-9_\-]{20,}\b")),
     ("openai-api-key", re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_\-]{32,}\b")),
     ("stripe-live-key", re.compile(r"\b[sr]k_live_[A-Za-z0-9]{16,}\b")),
@@ -34,15 +35,27 @@ RULES: list[tuple[str, re.Pattern[str]]] = [
     ("private-key-block", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY")),
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
     (
+        # The search starts at the word itself, and the rest of the name is bounded. With "[a-z0-9_.-]*" on both sides
+        # every character of a long run of name characters (base64, hex, a minified bundle) was tried as the start of a
+        # name and read to the end of the run: 40 KB on one line took 20 seconds, 1 MB hours.
         "hardcoded-credential",
         re.compile(
-            r"(?i)[a-z0-9_.-]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key)[a-z0-9_.-]*"
-            r"\s*[:=]\s*['\"]([^'\"\s]{12,})['\"]"
+            # A tokenizer (tokenization, tokeniser) is not a token: its name is in every model's configuration.
+            r"(?i)(?:password|passwd|secret|token(?!i[sz])|api[_-]?key|access[_-]?key)[a-z0-9_.-]{0,64}"
+            # The name may be in quotes of its own, as a JSON or dictionary key and as a subscript: "password": "..."
+            # and env["API_TOKEN"] = "..." end the name with a quote, or a quote and a bracket, before the : or =.
+            r"(?P<quoted>['\"]?)\]?"
+            # Between the name and the value: a declared type (key: str = "...", token: &str = "..."), then = or :,
+            # Go's := or the => of a PHP or Ruby map.
+            r"(?:\s*:\s*&?[a-z_][\w.<>\[\], |?]{0,40}?)?\s*(?::=|=>|[:=])\s*['\"](?P<value>[^'\"\s]{12,})['\"]"
         ),
     ),
 ]
 
 PLACEHOLDER = re.compile(r"(?i)(example|changeme|placeholder|dummy|your[_-]|<[^>]+>|\$\{|\$\(|x{4,}|\*{4,}|redacted)")
+# Under a name in quotes the value is often the name of something else: "token_type": "access_token" in every OAuth
+# answer, "secret_name": "gateway-api-key". Lower-case words joined by _ or - are taken for such a name there.
+WORDS = re.compile(r"[a-z]+(?:[_-][a-z]+)+")
 
 FORBIDDEN_FILES = [
     ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "id_rsa*", "id_ed25519*", "id_ecdsa*", "id_dsa*",
@@ -69,16 +82,23 @@ def scan_line(line: str) -> list[str]:
     hits = []
     for name, pattern in RULES:
         # Every match: a placeholder early in the line says nothing about a credential after it.
-        if any(name != "hardcoded-credential" or not PLACEHOLDER.search(m.group(1)) for m in pattern.finditer(line)):
+        if any(name != "hardcoded-credential" or not harmless(m) for m in pattern.finditer(line)):
             hits.append(name)
     return hits
 
 
+def harmless(match: re.Match[str]) -> bool:
+    """Whether what the hardcoded-credential rule matched is a placeholder or a reference, not a credential."""
+    value = match.group("value")
+    return bool(PLACEHOLDER.search(value) or (match.group("quoted") and WORDS.fullmatch(value)))
+
+
 def forbidden_name(path: str) -> bool:
-    base = path.rsplit("/", 1)[-1]
+    # In lower case: fnmatch.fnmatch ignores case only on Windows, so elsewhere Server.PEM and .ENV were let through.
+    base = path.rsplit("/", 1)[-1].lower()
     if base in FORBIDDEN_ALLOW:
         return False
-    return any(fnmatch.fnmatch(base, pat) for pat in FORBIDDEN_FILES)
+    return any(fnmatch.fnmatchcase(base, pat) for pat in FORBIDDEN_FILES)
 
 
 def git(*args: str) -> str:

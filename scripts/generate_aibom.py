@@ -34,6 +34,10 @@ def validate(entry: dict) -> list[str]:
     for key in ("id", "name", "version", "source", "license", "serialization"):
         if not entry.get(key):
             problems.append(f"{ident}: missing {key}")
+    # Without quotes YAML reads 1.10 as the number 1.1, 010 as 8 and 1_0 as 10, and the bill of materials would name
+    # a version that is not the model's.
+    if isinstance(entry.get("version"), (int, float)):
+        problems.append(f"{ident}: version must be in quotes, YAML read it as {entry['version']!r}")
     source = str(entry.get("source", ""))
     if source and source != FIRST_PARTY and not source.startswith(TRUSTED_HOSTS):
         problems.append(f"{ident}: source {source!r} is not in the trusted list")
@@ -74,6 +78,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     entries = (yaml.safe_load(pathlib.Path(args.inventory).read_text()) or {}).get("models", [])
     problems = [p for e in entries for p in validate(e)]
+    # An id becomes the component's bom-ref, and CycloneDX requires every bom-ref to be unique within the document.
+    ids = [str(e["id"]) for e in entries if e.get("id")]
+    problems += [f"{i}: id is used by {ids.count(i)} models" for i in sorted(set(ids)) if ids.count(i) > 1]
     if problems:
         print("\n".join(problems), file=sys.stderr)
         return 1

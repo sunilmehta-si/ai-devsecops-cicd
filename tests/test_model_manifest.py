@@ -1,4 +1,6 @@
+import contextlib
 import importlib.util
+import io
 import pathlib
 import sys
 import tempfile
@@ -63,6 +65,30 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(mm.main(["verify", str(self.root)]), 0)
         (self.root / "config.json").write_text('{"tampered": true}')
         self.assertEqual(mm.main(["verify", str(self.root)]), 1)
+
+    def run_cli(self, *argv: str) -> tuple[int, str]:
+        with contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()):
+            return mm.main(list(argv)), err.getvalue()
+
+    def test_verify_says_what_is_wrong_with_a_manifest_it_cannot_use(self):
+        """Each of these ended in a traceback (FileNotFoundError, JSONDecodeError, KeyError, TypeError)."""
+        manifest = self.root / "MANIFEST.json"
+        self.assertEqual(self.run_cli("verify", str(self.root)), (1, f"cannot read {manifest}: No such file or directory\n"))
+        for text, problem in (("", "is not JSON"), ("{not json", "is not JSON"), ("[]", "has no map of files"),
+                              ('{"version": 1}', "has no map of files"), ('{"files": null}', "has no map of files"),
+                              ('{"files": ["model.safetensors"]}', "has no map of files")):
+            with self.subTest(manifest=text):
+                manifest.write_text(text)
+                status, err = self.run_cli("verify", str(self.root))
+                self.assertEqual(status, 1)
+                self.assertIn(f"{manifest} {problem}", err)
+
+    def test_a_directory_that_is_not_there_is_reported(self):
+        missing = self.root / "no-such-model"
+        for command in ("create", "verify"):
+            with self.subTest(command=command):
+                self.assertEqual(self.run_cli(command, str(missing)), (1, f"{missing} is not a directory\n"))
+        self.assertFalse(missing.exists())
 
 
 if __name__ == "__main__":
