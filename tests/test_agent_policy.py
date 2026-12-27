@@ -83,6 +83,16 @@ class PolicyTests(unittest.TestCase):
                 self.assertEqual(dispatch({"tool": "http_get", "args": {"url": url}}, POLICY),
                                  {"ok": False, "error": "denied: invalid URL"})
 
+    def test_a_url_with_characters_the_parser_drops_is_denied(self):
+        """urlparse removes tabs and line breaks, and what comes before the scheme, so it would judge another URL than
+        the one the tool is given."""
+        for url in ["https://api.git\nhub.com/x", "https://api.github.com\t/x", "https://api.github.com/x\r\nHost: evil.example",
+                    " https://api.github.com/x", "\x01https://api.github.com/x", "https://api.github.com/x\x7f"]:
+            with self.subTest(url=url):
+                self.assertEqual(dispatch({"tool": "http_get", "args": {"url": url}}, POLICY),
+                                 {"ok": False, "error": "denied: invalid URL"})
+        self.assertTrue(dispatch({"tool": "http_get", "args": {"url": "https://api.github.com/x?q=a%20b"}}, POLICY)["ok"])
+
     def test_malformed_calls(self):
         self.assertFalse(dispatch({"tool": 5}, POLICY)["ok"])
         self.assertFalse(dispatch({"tool": "read_file", "args": "x"}, POLICY)["ok"])
