@@ -301,6 +301,21 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual([f.where for f in cs.run_all()], ["app.py:1", "docs/a.txt:1"])
         self.assertEqual([f.where.split(":", 1)[1] for f in cs.run_history()], ["app.py", "docs/a.txt"])
 
+    def test_the_hook_is_installed_in_the_repository_of_the_script(self):
+        """Run from another repository, it set that one's hooks path, which switches off the hooks it has."""
+        source = pathlib.Path(cs.__file__).parents[1]
+        for name in ("scripts/install-hooks.sh", "scripts/check_secrets.py", ".githooks/pre-commit"):
+            pathlib.Path("clone", name).parent.mkdir(parents=True, exist_ok=True)
+            pathlib.Path("clone", name).write_bytes((source / name).read_bytes())
+        self.git("-C", "clone", "init", "-q")
+        subprocess.run(["sh", "clone/scripts/install-hooks.sh"], check=True, capture_output=True)
+        self.assertNotIn("hooksPath", pathlib.Path(".git/config").read_text())
+        pathlib.Path("clone", "a.txt").write_text(f"k = {FAKE_AWS}\n")
+        self.git("-C", "clone", "add", "a.txt")
+        with self.assertRaises(subprocess.CalledProcessError) as refused:
+            self.git("-C", "clone", "commit", "-q", "-m", "x")
+        self.assertIn(b"[aws-access-key-id] a.txt", refused.exception.stderr)
+
     def test_a_file_that_is_not_utf8_is_scanned(self):
         found = self.scan({"legacy.ini": b"; caf\xe9\nkey = " + FAKE_AWS.encode() + b"\n"})
         for mode in found:
