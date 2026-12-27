@@ -50,6 +50,17 @@ class ManifestTests(unittest.TestCase):
             with self.subTest(label=label):
                 self.assertTrue(mutate(fn), f"{label} should be rejected")
 
+    def test_a_limit_of_zero_is_no_limit(self):
+        """Kubernetes accepts a zero limit and starts the container without one."""
+        for name in ("cpu", "memory"):
+            for zero in ("0", 0, "0m", "0Mi", "0.0", "0e3"):
+                with self.subTest(limit=name, value=zero):
+                    self.assertEqual(mutate(lambda s: s["containers"][0]["resources"]["limits"].update({name: zero})),
+                                     ["Deployment/llm-gateway/gateway: cpu and memory limits are required"])
+            for value in ("100m", "0.5", 1, 0.5, "10Mi", "1e3"):
+                with self.subTest(limit=name, value=value):
+                    self.assertEqual(mutate(lambda s: s["containers"][0]["resources"]["limits"].update({name: value})), [])
+
     def test_every_controller_kyverno_covers_is_checked(self):
         """Kyverno writes its pod rules for these too; a kind skipped here would first be refused in the cluster."""
         spec = copy.deepcopy(GOOD["spec"]["template"]["spec"])

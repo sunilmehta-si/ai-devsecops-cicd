@@ -6,6 +6,7 @@ This is a fast shift-left mirror for pull requests; Kyverno remains the enforcem
 from __future__ import annotations
 
 import pathlib
+import re
 import sys
 
 import yaml
@@ -14,6 +15,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 # The one image the signature policy verifies; any other image would run unsigned.
 IMAGE_REPOSITORY = "ghcr.io/sunilmehta-si/ai-devsecops-cicd"
 WORKLOAD_KINDS = {"Pod", "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job", "CronJob"}
+
+# A quantity that is more than zero has a digit other than 0 before its exponent or unit: 100m and 0.5, not 0Mi or 0e3.
+MORE_THAN_ZERO = re.compile(r"\s*\+?[0.]*[1-9]")
 
 
 def pod_spec(doc: dict) -> dict | None:
@@ -71,7 +75,8 @@ def registry_problems(spec: dict, name: str) -> list[str]:
         requests = {**(res.get("limits") or {}), **(res.get("requests") or {})}
         if not requests.get("cpu") or not requests.get("memory"):
             problems.append(f"{cname}: cpu and memory requests are required")
-        if not (res.get("limits") or {}).get("cpu") or not (res.get("limits") or {}).get("memory"):
+        limits = res.get("limits") or {}  # Kubernetes takes a limit of zero, and starts the container without one
+        if not all(MORE_THAN_ZERO.match(str(limits.get(key, ""))) for key in ("cpu", "memory")):
             problems.append(f"{cname}: cpu and memory limits are required")
     return problems
 

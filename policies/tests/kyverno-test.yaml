@@ -24,6 +24,7 @@ results:
   - latest-tag
   - no-tag
   - no-limits
+  - zero-limits
   - memory-request-from-limit
   - no-memory-request-or-limit
   - init-container-from-another-registry
@@ -83,6 +84,7 @@ results:
   - latest-tag
   - no-tag
   - no-limits
+  - zero-limits
   - no-memory-request-or-limit
   - init-container-from-another-registry
   - init-container-without-limits
