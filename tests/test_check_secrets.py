@@ -139,6 +139,11 @@ class FilenameTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertFalse(cs.forbidden_name(name))
 
+    def test_git_ignores_every_kind_of_file_the_scanner_forbids(self):
+        """SECURITY.md says .gitignore blocks keys, env files and state files; the scanner is only the second net."""
+        ignored = set((pathlib.Path(cs.__file__).parents[1] / ".gitignore").read_text().split())
+        self.assertEqual([pattern for pattern in cs.FORBIDDEN_FILES if pattern not in ignored], [])
+
     def test_allowed_names(self):
         for name in [".env.example", "README.md", "app/main.py"]:
             with self.subTest(name=name):
