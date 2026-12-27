@@ -6,6 +6,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 path = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "generate_aibom.py"
 spec = importlib.util.spec_from_file_location("generate_aibom", path)
@@ -111,6 +112,14 @@ class PathTests(unittest.TestCase):
             with self.subTest(path=value):
                 problems = aibom.validate({**GOOD, "source": "first-party", "path": value})
                 self.assertEqual(problems, [f"m: path {value!r} is not a file in this repository"])
+
+    def test_a_pickle_file_is_refused_whatever_the_entry_calls_it(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(aibom, "ROOT", pathlib.Path(tmp).resolve()):
+            for name, refused in (("model.pkl", True), ("weights.PT", True), ("pytorch_model.bin", True), ("model.safetensors", False)):
+                pathlib.Path(tmp, name).write_bytes(b"x")
+                with self.subTest(path=name):
+                    problems = aibom.validate({**GOOD, "source": "first-party", "path": name})
+                    self.assertEqual(problems, [f"m: path {name!r} is a pickle format; use safetensors or gguf"] if refused else [])
 
     def test_the_command_reports_it_and_writes_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:
