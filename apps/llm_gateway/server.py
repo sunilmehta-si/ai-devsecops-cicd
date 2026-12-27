@@ -106,12 +106,14 @@ def make_handler(api_key: str):
             if not self._authorized():
                 # RFC 9110 15.5.2: a 401 must say which scheme the server accepts.
                 return self._refuse(401, {"error": "unauthorized"}, {"WWW-Authenticate": "Bearer"})
-            if self.headers.get("Content-Length") is None:  # a chunked body, say: this server reads by length only
+            lengths = self.headers.get_all("Content-Length")
+            if lengths is None:  # a chunked body, say: this server reads by length only
                 return self._refuse(411, {"error": "Content-Length required"})
-            try:
-                length = int(self.headers["Content-Length"])
-            except ValueError:
+            # Digits, once (RFC 9110 8.6). int() alone takes "+49" and "4_9" too, and a proxy that reads those, or the
+            # other one of two lengths, sees a different request than the one answered here.
+            if len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,20}", lengths[0].strip(" \t")):
                 return self._refuse(400, {"error": "invalid Content-Length"})
+            length = int(lengths[0])
             if length <= 0 or length > MAX_BODY_BYTES:
                 return self._refuse(413, {"error": "invalid body size"})
             try:
