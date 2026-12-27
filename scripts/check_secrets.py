@@ -41,7 +41,7 @@ RULES: list[tuple[str, re.Pattern[str]]] = [
         "hardcoded-credential",
         re.compile(
             # A tokenizer (tokenization, tokeniser) is not a token: its name is in every model's configuration.
-            r"(?i)(?:password|passwd|secret|token(?!i[sz])|api[_-]?key|access[_-]?key)[a-z0-9_.-]{0,64}"
+            r"(?i)(?P<name>(?:password|passwd|secret|token(?!i[sz])|api[_-]?key|access[_-]?key)[a-z0-9_.-]{0,64})"
             # The name may be in quotes of its own, as a JSON or dictionary key and as a subscript: "password": "..."
             # and env["API_TOKEN"] = "..." end the name with a quote, or a quote and a bracket, before the : or =.
             r"(?P<quoted>['\"]?)\]?"
@@ -56,6 +56,11 @@ PLACEHOLDER = re.compile(r"(?i)(example|changeme|placeholder|dummy|your[_-]|<[^>
 # Under a name in quotes the value is often the name of something else: "token_type": "access_token" in every OAuth
 # answer, "secret_name": "gateway-api-key". Lower-case words joined by _ or - are taken for such a name there.
 WORDS = re.compile(r"[a-z]+(?:[_-][a-z]+)+")
+# A name whose last word is one of these holds where the credential is, or what it is called: password_file, secretName.
+ABOUT = re.compile(r"(?:[_.-](?i:file|path|dir|name|type|header)|(?:File|Path|Dir|Name|Type|Header))$")
+ADDRESS = re.compile(r"(?:[_.-](?i:url|uri|endpoint)|(?:U[Rr][Ll]|U[Rr][Ii]|Endpoint))$")
+# An address with a login, a query or a long run of letters and digits may carry the credential in it.
+PLAIN_URL = re.compile(r"https?://(?!.*[A-Za-z0-9]{20})[^@?]+")
 
 FORBIDDEN_FILES = [
     ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "id_rsa*", "id_ed25519*", "id_ecdsa*", "id_dsa*",
@@ -89,8 +94,9 @@ def scan_line(line: str) -> list[str]:
 
 def harmless(match: re.Match[str]) -> bool:
     """Whether what the hardcoded-credential rule matched is a placeholder or a reference, not a credential."""
-    value = match.group("value")
-    return bool(PLACEHOLDER.search(value) or (match.group("quoted") and WORDS.fullmatch(value)))
+    name, value = match.group("name"), match.group("value")
+    return bool(PLACEHOLDER.search(value) or (match.group("quoted") and WORDS.fullmatch(value))
+                or ABOUT.search(name) or (ADDRESS.search(name) and PLAIN_URL.fullmatch(value)))
 
 
 def forbidden_name(path: str) -> bool:

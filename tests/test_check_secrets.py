@@ -118,6 +118,24 @@ class ScanLineTests(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertEqual(cs.scan_line(line), ["hardcoded-credential"])
 
+    def test_where_a_credential_is_kept_is_not_the_credential(self):
+        """The name says the value is a file, a path, an address or a name: what to write in place of a secret."""
+        for line in ('token_url: "https://login.example-idp.com/oauth2/token"', 'tokenEndpoint = "https://idp.corp.dev/token"',
+                     'password_file = "/run/secrets/db_password"', 'API_KEY_PATH="/etc/gateway/api-key.txt"',
+                     'secretName: "gateway-tls-cert"', '"passwordFile": "/run/secrets/postgres.txt"',
+                     'secret.name = "gateway-api-key"', 'token_type = "urn:ietf:params:oauth:access"',
+                     'ACCESS_KEY_HEADER: "X-Gateway-Access-Key"'):
+            with self.subTest(line=line):
+                self.assertEqual(cs.scan_line(line), [])
+        value = "hunter2" * 3
+        for line in (f'password_file_token = "{value}"', f'secret_profile = "{value}"', f'token_filed = "{value}"',
+                     # An address can carry the credential itself.
+                     f'token_url = "https://admin:{value}@db.corp.dev/x"', f'secret_url = "https://api.corp.dev/x?sig={value}"',  # secret-scan:allow
+                     f'secret_url = "https://hooks.corp.dev/T01/{value}"', f'token_url = "{value}"'):
+            with self.subTest(line=line):
+                self.assertEqual(cs.scan_line(line), ["hardcoded-credential"])
+        self.assertEqual(cs.scan_line(f'token_file = "{FAKE_GH}"'), ["github-token"])  # a known format counts under any name
+
     def test_allow_marker_suppresses_finding(self):
         self.assertEqual(cs.scan_line(f"x = {FAKE_AWS}  # secret-scan:allow"), [])
 
