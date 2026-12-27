@@ -26,6 +26,13 @@ class ValidationTests(unittest.TestCase):
         bad = {**GOOD, "sha256": "latest"}
         self.assertTrue(any("sha256" in p for p in aibom.validate(bad)))
 
+    def test_a_digest_is_64_hex_digits_and_nothing_more(self):
+        """A YAML block ("sha256: |") ends in a newline, which $ lets pass and the bill of materials then carried."""
+        for digest in ("a" * 64 + "\n", "a" * 63, "a" * 65, "A" * 64, None):
+            with self.subTest(sha256=digest):
+                self.assertEqual(aibom.validate({**GOOD, "sha256": digest}),
+                                 ["m: external models must pin a 64-character sha256"])
+
     def test_untrusted_source_rejected(self):
         bad = {**GOOD, "source": "downloads.example/model.bin"}
         self.assertTrue(any("trusted" in p for p in aibom.validate(bad)))

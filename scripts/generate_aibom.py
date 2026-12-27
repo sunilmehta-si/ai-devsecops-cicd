@@ -12,7 +12,7 @@ import sys
 import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-SHA256 = re.compile(r"^[0-9a-f]{64}$")
+SHA256 = re.compile(r"[0-9a-f]{64}")
 # The formats scripts/model_manifest.py refuses by file suffix; compared without a leading dot and in any case.
 UNSAFE_SERIALIZATION = {"pickle", "pkl", "pt", "pth", "bin", "joblib"}
 FIRST_PARTY, TRUSTED_HOSTS = "first-party", ("huggingface.co/",)
@@ -63,7 +63,7 @@ def validate(entry: dict) -> list[str]:
             problems.append(f"{ident}: path {entry['path']!r} is not a file in this repository")
         elif pathlib.PurePath(entry["path"]).suffix.lower().removeprefix(".") in UNSAFE_SERIALIZATION:
             problems.append(f"{ident}: path {entry['path']!r} is a pickle format; use safetensors or gguf")
-    elif not SHA256.match(str(entry.get("sha256", ""))):
+    elif not SHA256.fullmatch(str(entry.get("sha256", ""))):
         problems.append(f"{ident}: external models must pin a 64-character sha256")
     return problems
 
