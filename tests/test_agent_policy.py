@@ -15,6 +15,14 @@ class PolicyTests(unittest.TestCase):
         self.assertFalse(dispatch(call, POLICY)["ok"])
         self.assertTrue(dispatch(call, POLICY, approved=True)["ok"])
 
+    def test_only_true_is_an_approval(self):
+        """An approval read from a form, an environment variable or JSON is often text, and "false" is a true value."""
+        call = {"tool": "write_file", "args": {"path": "notes.txt"}}
+        for answer in ("false", "no", "denied", "true", 1, {"approved": False}, ["no"], None, 0, ""):
+            with self.subTest(approved=answer):
+                self.assertEqual(dispatch(call, POLICY, approved=answer),
+                                 {"ok": False, "error": "denied: write_file requires human approval"})
+
     def test_path_traversal_blocked(self):
         for path in ["../etc/passwd", "/etc/shadow", "a/../../root/.ssh", "docs/../../../x"]:
             with self.subTest(path=path), self.assertRaises(PolicyDenied):

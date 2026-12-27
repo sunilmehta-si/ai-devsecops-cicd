@@ -25,7 +25,7 @@ class ToolPolicy:
 
     def check_tool(self, tool: str, approved: bool = False) -> None:
         if tool in self.approval_required:
-            if not approved:
+            if approved is not True:  # "false", "no" and {"approved": false} are true values, and not an approval
                 raise PolicyDenied(f"{tool} requires human approval")
             return
         if tool not in self.allowed_tools:
