@@ -118,6 +118,37 @@ class ScanLineTests(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertEqual(cs.scan_line(line), ["hardcoded-credential"])
 
+    def test_detects_a_credential_without_quotes_in_a_name_value_line(self):
+        """Properties and env files, a compose environment list, a Dockerfile and a shell export quote nothing."""
+        value = "hunter2" * 3
+        for line in (f"spring.datasource.password={value}", f"      - POSTGRES_PASSWORD={value}", f'  - "API_TOKEN={value}"',
+                     f"export AWS_SECRET_ACCESS_KEY={value}", f"ENV DJANGO_SECRET_KEY={value}", f"DB_PASSWORD={value}\r\n",
+                     f"api.key={value}", f"RABBITMQ_PASSWD={value}#1!"):
+            with self.subTest(line=line):
+                self.assertEqual(cs.scan_line(line), ["hardcoded-credential"])
+        # References, placeholders, paths, other settings and code; "|" stands for "=", so no scanner reads them as keys.
+        harmless = """GATEWAY_API_KEY|
+            DB_PASSWORD|${DB_PASSWORD_V2}
+            TOKEN|$(vault read -field|token kv2/ci)
+            API_KEY|your-api-key-1234
+            API_KEY|replace-with-24-characters
+            DB_PASSWORD|changeme12345
+            DB_PASSWORD_FILE|/run/secrets/db2_password
+            API_TOKEN|/run/secrets/token2
+            MAX_TOKENS|16384
+            TOKENIZER|bert-base-uncased-v2
+            SECRET_STORE|aws-secretsmanager-eu-west-1
+            password|read_password2()
+            api_key|settings.api_key_v2,
+            token|os.environ['TOKEN_V2_NAME']
+            TOKEN|release-token make publish2
+            password || password2password2
+            api_key|api_key_from_vault
+            if token|0123456789abcdef in line"""
+        for line in harmless.replace("|", "=").splitlines():
+            with self.subTest(line=line):
+                self.assertEqual(cs.scan_line(line), [])
+
     def test_where_a_credential_is_kept_is_not_the_credential(self):
         """The name says the value is a file, a path, an address or a name: what to write in place of a secret."""
         for line in ('token_url: "https://login.example-idp.com/oauth2/token"', 'tokenEndpoint = "https://idp.corp.dev/token"',

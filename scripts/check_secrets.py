@@ -50,9 +50,20 @@ RULES: list[tuple[str, re.Pattern[str]]] = [
             r"(?:\s*:\s*&?[a-z_][\w.<>\[\], |?]{0,40}?)?\s*(?::=|=>|[:=])\s*['\"](?P<value>[^'\"\s]{12,})['\"]"
         ),
     ),
+    (
+        # Without quotes, only a line that is nothing but NAME=value: a properties or env file, an item of a compose
+        # list, a Dockerfile's ENV, a shell export. The value holds a letter and a digit and does not start like a path;
+        # a call, a reference or a comma makes it code.
+        "hardcoded-credential",
+        re.compile(
+            r"^\s*(?:-\s+['\"]?|export\s+|ENV\s+|ARG\s+)?"
+            r"(?P<name>[A-Za-z0-9_.-]*(?i:password|passwd|secret|token|api[._-]?key|access[._-]?key)(?i:[._-]?key)?)"
+            r"(?P<quoted>)=(?=\S*[0-9])(?=\S*[A-Za-z])(?P<value>[A-Za-z0-9+_][A-Za-z0-9+/_=.!@#%^&*-]{11,})['\"]?\s*$"
+        ),
+    ),
 ]
 
-PLACEHOLDER = re.compile(r"(?i)(example|changeme|placeholder|dummy|your[_-]|<[^>]+>|\$\{|\$\(|x{4,}|\*{4,}|redacted)")
+PLACEHOLDER = re.compile(r"(?i)(example|changeme|replace[_-]|placeholder|dummy|your[_-]|<[^>]+>|\$\{|\$\(|x{4,}|\*{4,}|redacted)")
 # Under a name in quotes the value is often the name of something else: "token_type": "access_token" in every OAuth
 # answer, "secret_name": "gateway-api-key". Lower-case words joined by _ or - are taken for such a name there.
 WORDS = re.compile(r"[a-z]+(?:[_-][a-z]+)+")
