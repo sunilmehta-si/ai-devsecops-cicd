@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import os
 import re
 import subprocess
 import sys
@@ -176,12 +177,13 @@ def run_staged() -> list[Finding]:
 
 def run_all() -> list[Finding]:
     findings = []
-    for path in names("ls-files"):
+    root = git("rev-parse", "--show-toplevel").rstrip("\n")
+    for path in names("-C", root, "ls-files"):  # from the top: git lists only what is below the directory it runs in
         if forbidden_name(path):
             findings.append(Finding("forbidden-file", path, path))
         try:
             # One byte that is not UTF-8 (a latin-1 accent) must not hide the rest of the file, as it does not in a diff.
-            with open(path, encoding="utf-8", errors="replace") as handle:
+            with open(os.path.join(root, path), encoding="utf-8", errors="replace") as handle:
                 for number, line in enumerate(handle, 1):
                     findings += [Finding(r, f"{path}:{number}", line) for r in scan_line(line)]
         except (IsADirectoryError, FileNotFoundError):

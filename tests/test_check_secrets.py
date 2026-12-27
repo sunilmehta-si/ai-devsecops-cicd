@@ -293,6 +293,14 @@ class RepositoryTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 self.assertEqual([where.split(":")[0] for _, where in found[mode]], ["a.txt", "b.txt"])
 
+    def test_every_mode_scans_the_whole_repository_from_a_subdirectory(self):
+        """git ls-files lists only what is below the current directory, so --all passed with a key in the file beside."""
+        pathlib.Path("docs", "notes").mkdir(parents=True)
+        self.scan({"app.py": f"k = {FAKE_AWS}\n".encode(), "docs/a.txt": f"k = {FAKE_AWS}\n".encode()})
+        os.chdir("docs/notes")
+        self.assertEqual([f.where for f in cs.run_all()], ["app.py:1", "docs/a.txt:1"])
+        self.assertEqual([f.where.split(":", 1)[1] for f in cs.run_history()], ["app.py", "docs/a.txt"])
+
     def test_a_file_that_is_not_utf8_is_scanned(self):
         found = self.scan({"legacy.ini": b"; caf\xe9\nkey = " + FAKE_AWS.encode() + b"\n"})
         for mode in found:
