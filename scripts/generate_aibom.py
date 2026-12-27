@@ -29,7 +29,22 @@ def in_repository(path) -> bool:
     return file.is_file() and ROOT in file.parents
 
 
+def read_inventory(path: pathlib.Path) -> list:
+    try:
+        inventory = yaml.safe_load(path.read_text())
+    except OSError as exc:
+        raise ValueError(f"{path}: {exc.strerror}") from None
+    except yaml.YAMLError as exc:
+        raise ValueError(f"{path}: is not YAML: {exc}") from None
+    models = inventory.get("models") if isinstance(inventory, dict) else None
+    if not isinstance(models, list):  # taken for no models, it would give a bill of materials that names none
+        raise ValueError(f'{path}: must hold a list of models under "models:"')
+    return models
+
+
 def validate(entry: dict) -> list[str]:
+    if not isinstance(entry, dict):
+        return [f"{entry!r}: is not a model, which has an id, a name and the rest"]
     problems, ident = [], entry.get("id", "<missing id>")
     for key in ("id", "name", "version", "source", "license", "serialization"):
         if not entry.get(key):
@@ -76,10 +91,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--inventory", default=str(ROOT / "models.yaml"))
     parser.add_argument("--output", default=str(ROOT / "reports" / "aibom.cdx.json"))
     args = parser.parse_args(argv)
-    entries = (yaml.safe_load(pathlib.Path(args.inventory).read_text()) or {}).get("models", [])
+    try:
+        entries = read_inventory(pathlib.Path(args.inventory))
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 1
     problems = [p for e in entries for p in validate(e)]
     # An id becomes the component's bom-ref, and CycloneDX requires every bom-ref to be unique within the document.
-    ids = [str(e["id"]) for e in entries if e.get("id")]
+    ids = [str(e["id"]) for e in entries if isinstance(e, dict) and e.get("id")]
     problems += [f"{i}: id is used by {ids.count(i)} models" for i in sorted(set(ids)) if ids.count(i) > 1]
     if problems:
         print("\n".join(problems), file=sys.stderr)

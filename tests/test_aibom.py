@@ -78,6 +78,23 @@ class InventoryTests(unittest.TestCase):
                 self.assertEqual((status, components), (1, None))
                 self.assertIn(f"m: version must be in quotes, YAML read it as {read}\n", err)
 
+    def test_an_inventory_without_a_list_of_models_is_refused(self):
+        """A misspelt or empty "models:" left a bill of materials that names no model, which CI would attest; the
+        others ended in a traceback."""
+        for text in ("", "model:\n- id: m\n", "models:\n", "models: gateway\n", "models: {id: m}\n", "- id: m\n", "just text\n"):
+            with self.subTest(inventory=text):
+                status, err, components = self.run_inventory(text)
+                self.assertEqual((status, components), (1, None))
+                self.assertRegex(err, r"models\.yaml: must hold a list of models under \"models:\"\n$")
+        self.assertEqual(self.run_inventory(self.entry() + "- gateway-mock-model\n"),
+                         (1, "'gateway-mock-model': is not a model, which has an id, a name and the rest\n", None))
+        status, err, components = self.run_inventory("models:\n- {id: m\n")
+        self.assertEqual((status, components), (1, None))
+        self.assertIn("models.yaml: is not YAML: ", err)
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(aibom.main(["--inventory", "/nonexistent/models.yaml"]), 1)
+        self.assertEqual(err.getvalue(), "/nonexistent/models.yaml: No such file or directory\n")
+
     def test_two_models_may_not_share_an_id(self):
         """The id becomes the component's bom-ref, which CycloneDX requires to be unique within a document."""
         second = self.entry(name="Another").replace("models:\n", "")
