@@ -14,6 +14,7 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 # The one image the signature policy verifies; any other image would run unsigned.
 IMAGE_REPOSITORY = "ghcr.io/sunilmehta-si/ai-devsecops-cicd"
+NO_NAME = "<no name>"
 WORKLOAD_KINDS = {"Pod", "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job", "CronJob"}
 
 # A quantity that is more than zero has a digit other than 0 before its exponent or unit: 100m and 0.5, not 0Mi or 0e3.
@@ -21,23 +22,30 @@ MORE_THAN_ZERO = re.compile(r"\s*\+?[0.]*[1-9]")
 
 
 def pod_spec(doc: dict) -> dict | None:
+    """The pod a workload runs, empty if it does not say; None for a document of any other kind."""
+    if not isinstance(doc, dict):
+        return None
     if doc.get("kind") == "Pod":
-        return doc.get("spec")
+        return doc.get("spec") or {}
     if doc.get("kind") in WORKLOAD_KINDS:
         spec = doc.get("spec") or {}
         if doc["kind"] == "CronJob":  # it holds a Job, which holds the pod
             spec = (spec.get("jobTemplate") or {}).get("spec") or {}
-        return (spec.get("template") or {}).get("spec")
+        return (spec.get("template") or {}).get("spec") or {}
     return None
 
 
+def containers_in(spec: dict, *lists: str) -> list[dict]:
+    return [{**c, "name": c.get("name") or NO_NAME} for key in lists for c in spec.get(key) or []]
+
+
 def all_containers(spec: dict) -> list[dict]:
-    return [*spec.get("containers", []), *spec.get("initContainers", []), *spec.get("ephemeralContainers", [])]
+    return containers_in(spec, "containers", "initContainers", "ephemeralContainers")
 
 
 def hardening_problems(spec: dict, name: str) -> list[str]:
     """policies/kyverno/pod-hardening.yaml"""
-    problems = []
+    problems = [] if spec.get("containers") else [f"{name}: a pod needs at least one container"]
     if not (spec.get("securityContext") or {}).get("runAsNonRoot"):
         problems.append(f"{name}: pod securityContext.runAsNonRoot must be true")
     for key in ("hostNetwork", "hostPID", "hostIPC"):
@@ -45,6 +53,8 @@ def hardening_problems(spec: dict, name: str) -> list[str]:
             problems.append(f"{name}: {key} is not allowed")
     for c in all_containers(spec):
         cname, sc = f"{name}/{c['name']}", c.get("securityContext") or {}
+        if c["name"] == NO_NAME:
+            problems.append(f"{cname}: name is required")
         if sc.get("runAsNonRoot", True) is not True:  # a container's own value overrides the pod's
             problems.append(f"{cname}: runAsNonRoot must not be false")
         if sc.get("privileged") is not False:
@@ -64,12 +74,12 @@ def registry_problems(spec: dict, name: str) -> list[str]:
     """policies/kyverno/registry-and-resources.yaml. Ephemeral containers cannot set resources."""
     problems = []
     for c in all_containers(spec):
-        cname, image = f"{name}/{c['name']}", c.get("image", "")
+        cname, image = f"{name}/{c['name']}", c.get("image") or ""
         if not image.startswith((f"{IMAGE_REPOSITORY}:", f"{IMAGE_REPOSITORY}@")):
             problems.append(f"{cname}: image must be {IMAGE_REPOSITORY}")
         if image.endswith(":latest") or (":" not in image.rsplit("/", 1)[-1] and "@" not in image):
             problems.append(f"{cname}: image must use an immutable tag or digest, not latest")
-    for c in [*spec.get("containers", []), *spec.get("initContainers", [])]:
+    for c in containers_in(spec, "containers", "initContainers"):
         cname, res = f"{name}/{c['name']}", c.get("resources") or {}
         # Kubernetes sets a missing request to the limit before admission, so a limit alone is a request too.
         requests = {**(res.get("limits") or {}), **(res.get("requests") or {})}
@@ -86,7 +96,8 @@ def check_by_policy(doc: dict) -> dict[str, list[str]]:
     spec = pod_spec(doc)
     if spec is None:
         return {}
-    name = f"{doc['kind']}/{doc['metadata']['name']}"
+    metadata = doc.get("metadata") or {}
+    name = f"{doc['kind']}/{metadata.get('name') or metadata.get('generateName') or NO_NAME}"
     return {"pod-hardening": hardening_problems(spec, name), "registry-and-resources": registry_problems(spec, name)}
 
 
