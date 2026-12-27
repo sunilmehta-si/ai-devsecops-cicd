@@ -1,8 +1,8 @@
 .git
 .github
-.env
-.env.*
-!.env.example
+**/.env
+**/.env.*
+!**/.env.example
 tests
 reports
 docs
