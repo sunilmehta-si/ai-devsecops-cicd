@@ -118,6 +118,55 @@ class ScanLineTests(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertEqual(cs.scan_line(line), ["hardcoded-credential"])
 
+    def test_detects_a_credential_without_quotes_in_a_name_value_line(self):
+        """Properties and env files, a compose environment list, a Dockerfile and a shell export quote nothing."""
+        value = "hunter2" * 3
+        for line in (f"spring.datasource.password={value}", f"      - POSTGRES_PASSWORD={value}", f'  - "API_TOKEN={value}"',
+                     f"export AWS_SECRET_ACCESS_KEY={value}", f"ENV DJANGO_SECRET_KEY={value}", f"DB_PASSWORD={value}\r\n",
+                     f"api.key={value}", f"RABBITMQ_PASSWD={value}#1!"):
+            with self.subTest(line=line):
+                self.assertEqual(cs.scan_line(line), ["hardcoded-credential"])
+        # References, placeholders, paths, other settings and code; "|" stands for "=", so no scanner reads them as keys.
+        harmless = """GATEWAY_API_KEY|
+            DB_PASSWORD|${DB_PASSWORD_V2}
+            TOKEN|$(vault read -field|token kv2/ci)
+            API_KEY|your-api-key-1234
+            API_KEY|replace-with-24-characters
+            DB_PASSWORD|changeme12345
+            DB_PASSWORD_FILE|/run/secrets/db2_password
+            API_TOKEN|/run/secrets/token2
+            MAX_TOKENS|16384
+            TOKENIZER|bert-base-uncased-v2
+            SECRET_STORE|aws-secretsmanager-eu-west-1
+            password|read_password2()
+            api_key|settings.api_key_v2,
+            token|os.environ['TOKEN_V2_NAME']
+            TOKEN|release-token make publish2
+            password || password2password2
+            api_key|api_key_from_vault
+            if token|0123456789abcdef in line"""
+        for line in harmless.replace("|", "=").splitlines():
+            with self.subTest(line=line):
+                self.assertEqual(cs.scan_line(line), [])
+
+    def test_where_a_credential_is_kept_is_not_the_credential(self):
+        """The name says the value is a file, a path, an address or a name: what to write in place of a secret."""
+        for line in ('token_url: "https://login.example-idp.com/oauth2/token"', 'tokenEndpoint = "https://idp.corp.dev/token"',
+                     'password_file = "/run/secrets/db_password"', 'API_KEY_PATH="/etc/gateway/api-key.txt"',
+                     'secretName: "gateway-tls-cert"', '"passwordFile": "/run/secrets/postgres.txt"',
+                     'secret.name = "gateway-api-key"', 'token_type = "urn:ietf:params:oauth:access"',
+                     'ACCESS_KEY_HEADER: "X-Gateway-Access-Key"'):
+            with self.subTest(line=line):
+                self.assertEqual(cs.scan_line(line), [])
+        value = "hunter2" * 3
+        for line in (f'password_file_token = "{value}"', f'secret_profile = "{value}"', f'token_filed = "{value}"',
+                     # An address can carry the credential itself.
+                     f'token_url = "https://admin:{value}@db.corp.dev/x"', f'secret_url = "https://api.corp.dev/x?sig={value}"',  # secret-scan:allow
+                     f'secret_url = "https://hooks.corp.dev/T01/{value}"', f'token_url = "{value}"'):
+            with self.subTest(line=line):
+                self.assertEqual(cs.scan_line(line), ["hardcoded-credential"])
+        self.assertEqual(cs.scan_line(f'token_file = "{FAKE_GH}"'), ["github-token"])  # a known format counts under any name
+
     def test_allow_marker_suppresses_finding(self):
         self.assertEqual(cs.scan_line(f"x = {FAKE_AWS}  # secret-scan:allow"), [])
 
@@ -138,6 +187,11 @@ class FilenameTests(unittest.TestCase):
         for name in [".ENV.EXAMPLE", "README.MD", "KEYS.md"]:
             with self.subTest(name=name):
                 self.assertFalse(cs.forbidden_name(name))
+
+    def test_git_ignores_every_kind_of_file_the_scanner_forbids(self):
+        """SECURITY.md says .gitignore blocks keys, env files and state files; the scanner is only the second net."""
+        ignored = set((pathlib.Path(cs.__file__).parents[1] / ".gitignore").read_text().split())
+        self.assertEqual([pattern for pattern in cs.FORBIDDEN_FILES if pattern not in ignored], [])
 
     def test_allowed_names(self):
         for name in [".env.example", "README.md", "app/main.py"]:
@@ -238,6 +292,29 @@ class RepositoryTests(unittest.TestCase):
         for mode in found:
             with self.subTest(mode=mode):
                 self.assertEqual([where.split(":")[0] for _, where in found[mode]], ["a.txt", "b.txt"])
+
+    def test_every_mode_scans_the_whole_repository_from_a_subdirectory(self):
+        """git ls-files lists only what is below the current directory, so --all passed with a key in the file beside."""
+        pathlib.Path("docs", "notes").mkdir(parents=True)
+        self.scan({"app.py": f"k = {FAKE_AWS}\n".encode(), "docs/a.txt": f"k = {FAKE_AWS}\n".encode()})
+        os.chdir("docs/notes")
+        self.assertEqual([f.where for f in cs.run_all()], ["app.py:1", "docs/a.txt:1"])
+        self.assertEqual([f.where.split(":", 1)[1] for f in cs.run_history()], ["app.py", "docs/a.txt"])
+
+    def test_the_hook_is_installed_in_the_repository_of_the_script(self):
+        """Run from another repository, it set that one's hooks path, which switches off the hooks it has."""
+        source = pathlib.Path(cs.__file__).parents[1]
+        for name in ("scripts/install-hooks.sh", "scripts/check_secrets.py", ".githooks/pre-commit"):
+            pathlib.Path("clone", name).parent.mkdir(parents=True, exist_ok=True)
+            pathlib.Path("clone", name).write_bytes((source / name).read_bytes())
+        self.git("-C", "clone", "init", "-q")
+        subprocess.run(["sh", "clone/scripts/install-hooks.sh"], check=True, capture_output=True)
+        self.assertNotIn("hooksPath", pathlib.Path(".git/config").read_text())
+        pathlib.Path("clone", "a.txt").write_text(f"k = {FAKE_AWS}\n")
+        self.git("-C", "clone", "add", "a.txt")
+        with self.assertRaises(subprocess.CalledProcessError) as refused:
+            self.git("-C", "clone", "commit", "-q", "-m", "x")
+        self.assertIn(b"[aws-access-key-id] a.txt", refused.exception.stderr)
 
     def test_a_file_that_is_not_utf8_is_scanned(self):
         found = self.scan({"legacy.ini": b"; caf\xe9\nkey = " + FAKE_AWS.encode() + b"\n"})

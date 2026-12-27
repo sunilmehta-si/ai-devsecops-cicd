@@ -15,6 +15,14 @@ class PolicyTests(unittest.TestCase):
         self.assertFalse(dispatch(call, POLICY)["ok"])
         self.assertTrue(dispatch(call, POLICY, approved=True)["ok"])
 
+    def test_only_true_is_an_approval(self):
+        """An approval read from a form, an environment variable or JSON is often text, and "false" is a true value."""
+        call = {"tool": "write_file", "args": {"path": "notes.txt"}}
+        for answer in ("false", "no", "denied", "true", 1, {"approved": False}, ["no"], None, 0, ""):
+            with self.subTest(approved=answer):
+                self.assertEqual(dispatch(call, POLICY, approved=answer),
+                                 {"ok": False, "error": "denied: write_file requires human approval"})
+
     def test_path_traversal_blocked(self):
         for path in ["../etc/passwd", "/etc/shadow", "a/../../root/.ssh", "docs/../../../x"]:
             with self.subTest(path=path), self.assertRaises(PolicyDenied):
@@ -74,6 +82,16 @@ class PolicyTests(unittest.TestCase):
             with self.subTest(url=url):
                 self.assertEqual(dispatch({"tool": "http_get", "args": {"url": url}}, POLICY),
                                  {"ok": False, "error": "denied: invalid URL"})
+
+    def test_a_url_with_characters_the_parser_drops_is_denied(self):
+        """urlparse removes tabs and line breaks, and what comes before the scheme, so it would judge another URL than
+        the one the tool is given."""
+        for url in ["https://api.git\nhub.com/x", "https://api.github.com\t/x", "https://api.github.com/x\r\nHost: evil.example",
+                    " https://api.github.com/x", "\x01https://api.github.com/x", "https://api.github.com/x\x7f"]:
+            with self.subTest(url=url):
+                self.assertEqual(dispatch({"tool": "http_get", "args": {"url": url}}, POLICY),
+                                 {"ok": False, "error": "denied: invalid URL"})
+        self.assertTrue(dispatch({"tool": "http_get", "args": {"url": "https://api.github.com/x?q=a%20b"}}, POLICY)["ok"])
 
     def test_malformed_calls(self):
         self.assertFalse(dispatch({"tool": 5}, POLICY)["ok"])

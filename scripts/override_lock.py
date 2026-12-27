@@ -37,8 +37,10 @@ def hashes(name: str, version: str) -> list[str]:
 
 
 def block(name: str, version: str, digests: list[str], source: str, old: str = "") -> str:
-    """The lock entry for name==version; the old entry's "# via" lines are kept, and the override noted."""
-    lines = [f"{name}=={version} \\"] + [f"    --hash=sha256:{d} \\" for d in digests]
+    """The lock entry for name==version; the old entry's environment marker (; sys_platform == "win32") and its "# via"
+    lines are kept, and the override noted."""
+    marker = re.search(r"\s*;[^\\]*[^\\\s]", old.split("\n", 1)[0])
+    lines = [f"{name}=={version}{marker.group() if marker else ''} \\"] + [f"    --hash=sha256:{d} \\" for d in digests]
     lines[-1] = lines[-1].rstrip(" \\")
     lines += [l for l in old.splitlines() if l.lstrip().startswith("#") and "# overridden by" not in l]
     lines.append(f"    # overridden by {source}: a security fix the resolved pins hold back")

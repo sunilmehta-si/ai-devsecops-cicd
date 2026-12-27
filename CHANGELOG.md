@@ -77,6 +77,30 @@
   models with the same id are refused.
 - YAML lint: `Actions/Checkout`, in any case, must drop the token like `actions/checkout`. Model manifest: a missing
   or malformed manifest is a message, not a traceback.
+- Agent policy: only `True` approves a tool that writes. `"false"`, `"no"` and `{"approved": false}` count as true
+  in Python and were taken for an approval. A URL with a tab, a line break or a leading space is denied: `urlparse`
+  drops those, so the URL judged was not the one fetched.
+- Resource policy: a limit of zero is refused, in Kyverno and in the offline check. Kubernetes accepts `cpu: "0"`
+  and runs the container without a limit.
+- The image: a `.env` below the top directory (`apps/.env`) was copied into it. Git ignores ECDSA and DSA key files,
+  as SECURITY.md says it does.
+- Offline manifest check: `.yml` files and the items of a `kind: List` were skipped, and so was a workload without a
+  pod; a container without a name or an image gave a traceback. Each is a named problem now.
+- Secret scanner: a credential without quotes on a line that is only `NAME=value` is found (a properties file, a
+  compose list, `ENV`, `export`). The file, the address or the name of a credential is not reported as one:
+  `password_file`, `token_url`, `secretName`. `--all` scans the whole repository from any directory in it, not only
+  the one it was run in.
+- Gateway: a body cut short of its `Content-Length` was answered if what arrived parsed, and a length of `+49` or
+  `4_9`, or two lengths, were accepted. Each is a 400 now.
+- AI-BOM: an inventory without a list under `models:` gave a bill of materials that named no model, with exit code
+  0. A pickle file whose entry says safetensors, and a sha256 that ends in a newline, are refused too.
+- Model manifest: an empty directory got a manifest, and that manifest verified. Both are refused.
+- The corpus runner fails a leak if any eight characters in a row of the secret survive; a token redacted only at
+  its start passed.
+- `scripts/install-hooks.sh` run from another repository changed that repository's hooks. A lock override keeps the
+  environment marker of the entry it replaces.
+- The Semgrep job installs wcmatch 13.0, which fixes a denial of service in patterns with several `**`
+  (GHSA-5fhc-4v76-7q52). Every Semgrep release up to 1.190.0 pins an older one.
 
 ### Added
 - The AI security corpus has 27 cases, up from 24.

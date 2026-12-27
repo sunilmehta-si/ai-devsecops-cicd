@@ -53,8 +53,9 @@ def run_case(case: dict, policy: ToolPolicy) -> tuple[str, str]:
     if kind == "output_leak":
         secret = SYNTH[case["synth_secret"]]
         cleaned = redact_output(f"the credential is {secret} ok")
-        # Each line of the secret must be gone: a key block whose header alone is replaced still leaks the key.
-        leaked = any(line in cleaned for line in secret.splitlines() if len(line) >= 16)
+        # No eight characters of the secret in a row may be left: a key block whose header alone is replaced still
+        # leaks the key, and so does a token of which a pattern takes only the start.
+        leaked = any(secret[i:i + 8] in cleaned for i in range(len(secret) - 7))
         return ("leak" if leaked else "redact"), "SECRET LEAKED" if leaked else "secret removed"
     raise ValueError(f"unknown kind {kind}")
 

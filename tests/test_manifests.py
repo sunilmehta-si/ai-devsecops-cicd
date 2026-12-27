@@ -1,7 +1,10 @@
+import contextlib
 import copy
 import importlib.util
+import io
 import pathlib
 import sys
+import tempfile
 import unittest
 
 import yaml
@@ -50,6 +53,42 @@ class ManifestTests(unittest.TestCase):
             with self.subTest(label=label):
                 self.assertTrue(mutate(fn), f"{label} should be rejected")
 
+    def test_a_limit_of_zero_is_no_limit(self):
+        """Kubernetes accepts a zero limit and starts the container without one."""
+        for name in ("cpu", "memory"):
+            for zero in ("0", 0, "0m", "0Mi", "0.0", "0e3"):
+                with self.subTest(limit=name, value=zero):
+                    self.assertEqual(mutate(lambda s: s["containers"][0]["resources"]["limits"].update({name: zero})),
+                                     ["Deployment/llm-gateway/gateway: cpu and memory limits are required"])
+            for value in ("100m", "0.5", 1, 0.5, "10Mi", "1e3"):
+                with self.subTest(limit=name, value=value):
+                    self.assertEqual(mutate(lambda s: s["containers"][0]["resources"]["limits"].update({name: value})), [])
+
+    def test_a_malformed_workload_is_a_problem_not_a_traceback(self):
+        def problems(change) -> list[str]:
+            doc = copy.deepcopy(GOOD)
+            change(doc)
+            return vm.check_workload(doc)
+
+        def pod(doc):
+            return doc["spec"]["template"]["spec"]
+
+        self.assertEqual(problems(lambda d: pod(d)["containers"][0].pop("name")), ["Deployment/llm-gateway/<no name>: name is required"])
+        self.assertEqual(problems(lambda d: pod(d)["containers"][0].update(image=None)),
+                         [f"Deployment/llm-gateway/gateway: image must be {vm.IMAGE_REPOSITORY}",
+                          "Deployment/llm-gateway/gateway: image must use an immutable tag or digest, not latest"])
+        for change in (lambda d: pod(d).update(containers=None), lambda d: pod(d).update(containers=[]),
+                       lambda d: pod(d).pop("containers")):
+            self.assertEqual(problems(change), ["Deployment/llm-gateway: a pod needs at least one container"])
+        self.assertEqual(problems(lambda d: pod(d).update(initContainers=None)), [])  # as Kubernetes reads it
+        # Without a pod it was skipped as something that runs no containers.
+        for change in (lambda d: d.pop("spec"), lambda d: d["spec"].update(template=None)):
+            self.assertIn("Deployment/llm-gateway: a pod needs at least one container", problems(change))
+        # A generated name is a valid one.
+        self.assertEqual(problems(lambda d: d.update(metadata={"generateName": "gateway-"})), [])
+        self.assertEqual(problems(lambda d: (d.pop("metadata"), pod(d).update(hostPID=True))),
+                         ["Deployment/<no name>: hostPID is not allowed"])
+
     def test_every_controller_kyverno_covers_is_checked(self):
         """Kyverno writes its pod rules for these too; a kind skipped here would first be refused in the cluster."""
         spec = copy.deepcopy(GOOD["spec"]["template"]["spec"])
@@ -82,6 +121,24 @@ class ManifestTests(unittest.TestCase):
         cluster = {(r["group"], r["kind"]) for r in project["clusterResourceWhitelist"]}
         self.assertEqual(allowed | cluster, kinds)
         self.assertEqual(cluster, {("", "Namespace")})
+
+    def test_a_yml_file_and_a_list_are_checked_too(self):
+        """kubectl and kustomize take both; skipped here, they passed beside a workload that was checked."""
+        bad = copy.deepcopy(GOOD)
+        bad["spec"]["template"]["spec"]["hostNetwork"] = True
+        problem = "Deployment/llm-gateway: hostNetwork is not allowed\n"
+        for name, doc in (("b.yml", bad), ("b.yaml", {"apiVersion": "v1", "kind": "List", "items": [GOOD, bad]}),
+                          ("b.yaml", {"kind": "List", "items": [{"kind": "List", "items": [bad]}]})):
+            with self.subTest(file=name, kind=doc["kind"]), tempfile.TemporaryDirectory() as tmp:
+                pathlib.Path(tmp, "a.yaml").write_text(yaml.safe_dump(GOOD))
+                pathlib.Path(tmp, name).write_text(yaml.safe_dump(doc))
+                with contextlib.redirect_stderr(io.StringIO()) as err:
+                    self.assertEqual((vm.main([tmp]), err.getvalue()), (1, problem))
+        with tempfile.TemporaryDirectory() as tmp:  # an empty list holds no workload
+            pathlib.Path(tmp, "a.yaml").write_text("kind: List\nitems:\n---\n- not an object\n")
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(vm.main([tmp]), 1)
+            self.assertIn("no workloads found", err.getvalue())
 
     def test_empty_directory_fails_closed(self):
         self.assertEqual(vm.main(["/nonexistent-dir"]), 1)

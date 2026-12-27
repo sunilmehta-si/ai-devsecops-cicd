@@ -75,6 +75,29 @@ class EnvExampleTests(unittest.TestCase):
         self.assertEqual(named, read)
 
 
+class DockerignoreTests(unittest.TestCase):
+    def sent_to_the_build(self, path: str) -> bool:
+        """Docker matches a pattern against the whole path from the context root, "**/" being any directories or none;
+        the last pattern that matches a file, or a directory above it, decides."""
+        parts, sent = path.split("/"), True
+        above = {"/".join(parts[:i + 1]) for i in range(len(parts))}
+        for line in (ROOT / ".dockerignore").read_text().split():
+            pattern = re.escape(line.lstrip("!")).replace(r"\*\*/", "(?:.*/)?").replace(r"\*", "[^/]*")
+            if any(re.fullmatch(pattern, name) for name in above):
+                sent = line.startswith("!")
+        return sent
+
+    def test_an_env_file_in_any_directory_stays_out_of_the_image(self):
+        """The Dockerfile copies all of apps/, and a pattern without **/ matches only at the top of the context."""
+        self.assertIn("COPY apps/ ./apps/", (ROOT / "Dockerfile").read_text())
+        for path in (".env", ".env.local", "apps/.env", "apps/llm_gateway/.env", "apps/llm_gateway/.env.production"):
+            with self.subTest(path=path):
+                self.assertFalse(self.sent_to_the_build(path))
+        for path in ("apps/llm_gateway/server.py", "apps/__init__.py", ".env.example"):
+            with self.subTest(path=path):
+                self.assertTrue(self.sent_to_the_build(path))
+
+
 class ChangelogTests(unittest.TestCase):
     def test_the_newest_entry_is_this_version(self):
         text = (ROOT / "CHANGELOG.md").read_text()

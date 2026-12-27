@@ -26,6 +26,15 @@ class OverrideLockTests(unittest.TestCase):
         # Running it again changes nothing.
         self.assertEqual(override_lock.apply(out, {"mcp": "1.30.0"}, get_hashes=lambda n, v: ["1111", "2222"], source="o.txt"), out)
 
+    def test_the_environment_marker_of_the_entry_is_kept(self):
+        """Without it pip installs the package everywhere, here on Linux a package the tool needs only on Windows."""
+        for marker in (' ; sys_platform == "win32"', '; python_version < "3.11" and os_name == "nt"'):
+            with self.subTest(marker=marker):
+                lock = LOCK + f"zipp==3.1.0{marker} \\\n    --hash=sha256:dddd\n    # via semgrep\n"
+                out = override_lock.apply(lock, {"zipp": "3.2.0"}, get_hashes=lambda n, v: ["1111"], source="o.txt")
+                self.assertIn(f"\nzipp==3.2.0{marker} \\\n    --hash=sha256:1111\n    # via semgrep\n", out)
+                self.assertEqual(override_lock.apply(out, {"zipp": "3.2.0"}, get_hashes=lambda n, v: ["1111"], source="o.txt"), out)
+
     def test_an_override_the_lock_does_not_hold_is_an_error(self):
         with self.assertRaises(SystemExit):
             override_lock.apply(LOCK, {"jinja2": "3.1.6"}, get_hashes=lambda n, v: ["1111"])

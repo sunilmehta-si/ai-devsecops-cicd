@@ -1,8 +1,10 @@
-# Security fixes that Semgrep's own pins hold back: every Semgrep release up to 1.187.0 pins mcp==1.29.0 and
+# Security fixes that Semgrep's own pins hold back: every Semgrep release up to 1.190.0 pins mcp==1.29.0 and
 # wcmatch~=8.3. `make requirements` writes these into semgrep.txt in place of Semgrep's choice, with their hashes, and
-# the sast job installs that lock with --no-deps so pip does not put Semgrep's pins back. Semgrep scans the same
-# with them (same files scanned, same findings, the same --exclude matching). Drop a line once Semgrep allows it.
+# the sast job installs that lock with --no-deps so pip does not put Semgrep's pins back. The job scans the
+# same with them: the same files and rules, the same findings. Drop a line once Semgrep allows it.
 # GHSA-qx49-fqc8-xw99: the MCP SDK's OAuth client could send credentials to a server the MCP server chose.
 mcp==1.30.0
 # GHSA-53pm-wgxf-c6qf: polynomial-time ReDoS matching untrusted names against multi-star patterns.
-wcmatch==11.2
+# GHSA-5fhc-4v76-7q52: the same for patterns with several `**`, fixed in 13.0, which needs bracex 3.2.3 or newer.
+wcmatch==13.0
+bracex==3.2.4

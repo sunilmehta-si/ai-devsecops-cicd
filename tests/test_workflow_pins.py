@@ -51,7 +51,7 @@ class WorkflowPinTests(unittest.TestCase):
         # Semgrep's pins back, which it would without --no-deps. A lock regenerated without the overrides (a
         # Dependabot bump of semgrep, say) fails here.
         wanted = pins((LOCKS / "semgrep.overrides").read_text())
-        self.assertEqual(sorted(wanted), ["mcp", "wcmatch"])
+        self.assertEqual(sorted(wanted), ["bracex", "mcp", "wcmatch"])
         lock = pins((LOCKS / "semgrep.txt").read_text())
         for name, version in wanted.items():
             self.assertEqual(lock.get(name), version, name)

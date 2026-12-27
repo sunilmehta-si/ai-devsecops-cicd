@@ -1,9 +1,14 @@
 """Deny-by-default permission policy for agent tool calls."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from urllib.parse import urlparse
+
+
+# urlparse drops tabs, line breaks and what precedes the scheme, so with these the URL it judges is not the one opened.
+UNREAD_IN_URL = re.compile(r"^ |[\x00-\x1f\x7f]")
 
 
 class PolicyDenied(PermissionError):
@@ -25,7 +30,7 @@ class ToolPolicy:
 
     def check_tool(self, tool: str, approved: bool = False) -> None:
         if tool in self.approval_required:
-            if not approved:
+            if approved is not True:  # "false", "no" and {"approved": false} are true values, and not an approval
                 raise PolicyDenied(f"{tool} requires human approval")
             return
         if tool not in self.allowed_tools:
@@ -58,6 +63,8 @@ class ToolPolicy:
         return str(resolved)
 
     def check_url(self, url: str) -> None:
+        if UNREAD_IN_URL.search(url):
+            raise PolicyDenied("invalid URL")
         try:
             parsed = urlparse(url)
         except ValueError:  # an unclosed "[" of an IPv6 address, or characters that normalise to "/" or "@"

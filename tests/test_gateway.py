@@ -145,6 +145,34 @@ class ServerTests(unittest.TestCase):
         status, body = self.raw(self.chat(b"{}", length="ten"))
         self.assertEqual((status, json.loads(body)), (400, {"error": "invalid Content-Length"}))
 
+    def test_a_content_length_is_digits_and_given_once(self):
+        """int() also reads a sign, an underscore and inner white space, which a proxy in front reads otherwise or
+        refuses (RFC 9110 8.6), and of two lengths only the first was looked at (RFC 9112 6.3)."""
+        body = b'{"messages": [{"role": "user", "content": "hi"}]}'
+        n = str(len(body))
+        for length in (f"+{n}", f"{n[0]}_{n[1:]}", f"-{n}", f"{n}\r\nContent-Length: 2", f"{n}, {n}", "\xb2", "9" * 5000, ""):
+            with self.subTest(length=length):
+                status, reply = self.raw(self.chat(body, length=length))
+                self.assertEqual((status, json.loads(reply)), (400, {"error": "invalid Content-Length"}))
+        for length in (n, f"0{n}", f" {n}\t"):  # white space around a header's value is not part of it
+            with self.subTest(length=length):
+                self.assertEqual(self.raw(self.chat(body, length=length))[0], 200)
+        self.assertEqual(self.raw(self.chat(body, length="0"))[0], 413)
+
+    def test_a_body_that_ends_before_its_length_is_a_bad_request(self):
+        """The client stopped sending, so what arrived is not the request it meant, even if it happens to be JSON."""
+        body = b'{"messages": [{"role": "user", "content": "hi"}]}'
+        for sent in (body, body[:20], b""):
+            with self.subTest(sent=len(sent)), socket.create_connection(self.httpd.server_address, timeout=5) as sock:
+                sock.sendall(self.chat(sent, length=str(len(body) + 30)))
+                sock.shutdown(socket.SHUT_WR)
+                data = b""
+                while chunk := sock.recv(65536):
+                    data += chunk
+                head, _, reply = data.partition(b"\r\n\r\n")
+                self.assertEqual((int(head.split()[1]), json.loads(reply)),
+                                 (400, {"error": "body is shorter than its Content-Length"}))
+
     def test_a_body_without_a_length_needs_one(self):
         chunked = (b"POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nConnection: close\r\n"
                    + f"Authorization: Bearer {TEST_KEY}\r\nTransfer-Encoding: chunked\r\n\r\n".encode()

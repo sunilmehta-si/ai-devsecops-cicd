@@ -6,6 +6,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 path = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "generate_aibom.py"
 spec = importlib.util.spec_from_file_location("generate_aibom", path)
@@ -24,6 +25,13 @@ class ValidationTests(unittest.TestCase):
     def test_unpinned_external_model_rejected(self):
         bad = {**GOOD, "sha256": "latest"}
         self.assertTrue(any("sha256" in p for p in aibom.validate(bad)))
+
+    def test_a_digest_is_64_hex_digits_and_nothing_more(self):
+        """A YAML block ("sha256: |") ends in a newline, which $ lets pass and the bill of materials then carried."""
+        for digest in ("a" * 64 + "\n", "a" * 63, "a" * 65, "A" * 64, None):
+            with self.subTest(sha256=digest):
+                self.assertEqual(aibom.validate({**GOOD, "sha256": digest}),
+                                 ["m: external models must pin a 64-character sha256"])
 
     def test_untrusted_source_rejected(self):
         bad = {**GOOD, "source": "downloads.example/model.bin"}
@@ -78,6 +86,23 @@ class InventoryTests(unittest.TestCase):
                 self.assertEqual((status, components), (1, None))
                 self.assertIn(f"m: version must be in quotes, YAML read it as {read}\n", err)
 
+    def test_an_inventory_without_a_list_of_models_is_refused(self):
+        """A misspelt or empty "models:" left a bill of materials that names no model, which CI would attest; the
+        others ended in a traceback."""
+        for text in ("", "model:\n- id: m\n", "models:\n", "models: gateway\n", "models: {id: m}\n", "- id: m\n", "just text\n"):
+            with self.subTest(inventory=text):
+                status, err, components = self.run_inventory(text)
+                self.assertEqual((status, components), (1, None))
+                self.assertRegex(err, r"models\.yaml: must hold a list of models under \"models:\"\n$")
+        self.assertEqual(self.run_inventory(self.entry() + "- gateway-mock-model\n"),
+                         (1, "'gateway-mock-model': is not a model, which has an id, a name and the rest\n", None))
+        status, err, components = self.run_inventory("models:\n- {id: m\n")
+        self.assertEqual((status, components), (1, None))
+        self.assertIn("models.yaml: is not YAML: ", err)
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(aibom.main(["--inventory", "/nonexistent/models.yaml"]), 1)
+        self.assertEqual(err.getvalue(), "/nonexistent/models.yaml: No such file or directory\n")
+
     def test_two_models_may_not_share_an_id(self):
         """The id becomes the component's bom-ref, which CycloneDX requires to be unique within a document."""
         second = self.entry(name="Another").replace("models:\n", "")
@@ -94,6 +119,14 @@ class PathTests(unittest.TestCase):
             with self.subTest(path=value):
                 problems = aibom.validate({**GOOD, "source": "first-party", "path": value})
                 self.assertEqual(problems, [f"m: path {value!r} is not a file in this repository"])
+
+    def test_a_pickle_file_is_refused_whatever_the_entry_calls_it(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(aibom, "ROOT", pathlib.Path(tmp).resolve()):
+            for name, refused in (("model.pkl", True), ("weights.PT", True), ("pytorch_model.bin", True), ("model.safetensors", False)):
+                pathlib.Path(tmp, name).write_bytes(b"x")
+                with self.subTest(path=name):
+                    problems = aibom.validate({**GOOD, "source": "first-party", "path": name})
+                    self.assertEqual(problems, [f"m: path {name!r} is a pickle format; use safetensors or gguf"] if refused else [])
 
     def test_the_command_reports_it_and_writes_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:
