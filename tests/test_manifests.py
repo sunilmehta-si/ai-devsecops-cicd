@@ -1,7 +1,10 @@
+import contextlib
 import copy
 import importlib.util
+import io
 import pathlib
 import sys
+import tempfile
 import unittest
 
 import yaml
@@ -118,6 +121,24 @@ class ManifestTests(unittest.TestCase):
         cluster = {(r["group"], r["kind"]) for r in project["clusterResourceWhitelist"]}
         self.assertEqual(allowed | cluster, kinds)
         self.assertEqual(cluster, {("", "Namespace")})
+
+    def test_a_yml_file_and_a_list_are_checked_too(self):
+        """kubectl and kustomize take both; skipped here, they passed beside a workload that was checked."""
+        bad = copy.deepcopy(GOOD)
+        bad["spec"]["template"]["spec"]["hostNetwork"] = True
+        problem = "Deployment/llm-gateway: hostNetwork is not allowed\n"
+        for name, doc in (("b.yml", bad), ("b.yaml", {"apiVersion": "v1", "kind": "List", "items": [GOOD, bad]}),
+                          ("b.yaml", {"kind": "List", "items": [{"kind": "List", "items": [bad]}]})):
+            with self.subTest(file=name, kind=doc["kind"]), tempfile.TemporaryDirectory() as tmp:
+                pathlib.Path(tmp, "a.yaml").write_text(yaml.safe_dump(GOOD))
+                pathlib.Path(tmp, name).write_text(yaml.safe_dump(doc))
+                with contextlib.redirect_stderr(io.StringIO()) as err:
+                    self.assertEqual((vm.main([tmp]), err.getvalue()), (1, problem))
+        with tempfile.TemporaryDirectory() as tmp:  # an empty list holds no workload
+            pathlib.Path(tmp, "a.yaml").write_text("kind: List\nitems:\n---\n- not an object\n")
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(vm.main([tmp]), 1)
+            self.assertIn("no workloads found", err.getvalue())
 
     def test_empty_directory_fails_closed(self):
         self.assertEqual(vm.main(["/nonexistent-dir"]), 1)

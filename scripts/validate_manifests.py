@@ -105,9 +105,17 @@ def check_workload(doc: dict) -> list[str]:
     return [p for problems in check_by_policy(doc).values() for p in problems]
 
 
+def objects(doc) -> list:
+    """The document, or the objects in it if it is a List, which kubectl applies one by one."""
+    if isinstance(doc, dict) and doc.get("kind") == "List":
+        return [o for item in doc.get("items") or [] for o in objects(item)]
+    return [doc]
+
+
 def main(argv: list[str]) -> int:
     base = pathlib.Path(argv[0]) if argv else ROOT / "deploy" / "base"
-    docs = [d for f in sorted(base.glob("*.yaml")) for d in yaml.safe_load_all(f.read_text()) if d]
+    files = sorted(f for f in base.glob("*") if f.suffix in {".yaml", ".yml"})
+    docs = [o for f in files for d in yaml.safe_load_all(f.read_text()) for o in objects(d)]
     workloads = [d for d in docs if pod_spec(d) is not None]
     if not workloads:
         print(f"no workloads found under {base}", file=sys.stderr)
