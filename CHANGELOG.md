@@ -99,6 +99,8 @@
   its start passed.
 - `scripts/install-hooks.sh` run from another repository changed that repository's hooks. A lock override keeps the
   environment marker of the entry it replaces.
+- The Semgrep job installs wcmatch 13.0, which fixes a denial of service in patterns with several `**`
+  (GHSA-5fhc-4v76-7q52). Every Semgrep release up to 1.190.0 pins an older one.
 
 ### Added
 - The AI security corpus has 27 cases, up from 24.
