@@ -83,6 +83,15 @@ class ManifestTests(unittest.TestCase):
                 self.assertEqual(status, 1)
                 self.assertIn(f"{manifest} {problem}", err)
 
+    def test_a_manifest_of_no_files_vouches_for_nothing(self):
+        """A download that failed leaves an empty directory; it was given a manifest, and that manifest verified."""
+        with tempfile.TemporaryDirectory() as empty:
+            manifest = pathlib.Path(empty, "MANIFEST.json")
+            self.assertEqual(self.run_cli("create", empty), (1, f"{empty} holds no files\n"))
+            self.assertFalse(manifest.exists())
+            manifest.write_text('{"files": {}, "version": 1}')
+            self.assertEqual(self.run_cli("verify", empty), (1, f"{manifest} names no files\n"))
+
     def test_a_directory_that_is_not_there_is_reported(self):
         missing = self.root / "no-such-model"
         for command in ("create", "verify"):

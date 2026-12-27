@@ -39,13 +39,18 @@ def create(root: pathlib.Path) -> dict:
     unsafe = [p.name for p in files_in(root) if p.suffix.lower() in UNSAFE_SUFFIXES]
     if unsafe:
         raise ValueError(f"unsafe serialization formats refused: {', '.join(unsafe)}")
-    return {"version": 1, "files": {str(p.relative_to(root)): digest(p) for p in files_in(root)}}
+    files = {str(p.relative_to(root)): digest(p) for p in files_in(root)}
+    if not files:  # a failed download; a manifest of nothing would verify
+        raise ValueError(f"{root} holds no files")
+    return {"version": 1, "files": files}
 
 
 def verify(root: pathlib.Path, manifest: dict) -> list[str]:
     expected = manifest.get("files") if isinstance(manifest, dict) else None
     if not isinstance(expected, dict):  # another file of that name, or one cut short
         raise ValueError("has no map of files")
+    if not expected:
+        raise ValueError("names no files")
     actual = {str(p.relative_to(root)): digest(p) for p in files_in(root)}
     problems = [f"modified: {n}" for n in expected if n in actual and actual[n] != expected[n]]
     problems += [f"missing: {n}" for n in expected if n not in actual]
