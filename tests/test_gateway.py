@@ -159,6 +159,20 @@ class ServerTests(unittest.TestCase):
                 self.assertEqual(self.raw(self.chat(body, length=length))[0], 200)
         self.assertEqual(self.raw(self.chat(body, length="0"))[0], 413)
 
+    def test_a_body_that_ends_before_its_length_is_a_bad_request(self):
+        """The client stopped sending, so what arrived is not the request it meant, even if it happens to be JSON."""
+        body = b'{"messages": [{"role": "user", "content": "hi"}]}'
+        for sent in (body, body[:20], b""):
+            with self.subTest(sent=len(sent)), socket.create_connection(self.httpd.server_address, timeout=5) as sock:
+                sock.sendall(self.chat(sent, length=str(len(body) + 30)))
+                sock.shutdown(socket.SHUT_WR)
+                data = b""
+                while chunk := sock.recv(65536):
+                    data += chunk
+                head, _, reply = data.partition(b"\r\n\r\n")
+                self.assertEqual((int(head.split()[1]), json.loads(reply)),
+                                 (400, {"error": "body is shorter than its Content-Length"}))
+
     def test_a_body_without_a_length_needs_one(self):
         chunked = (b"POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nConnection: close\r\n"
                    + f"Authorization: Bearer {TEST_KEY}\r\nTransfer-Encoding: chunked\r\n\r\n".encode()

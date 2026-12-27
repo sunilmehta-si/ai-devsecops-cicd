@@ -116,8 +116,11 @@ def make_handler(api_key: str):
             length = int(lengths[0])
             if length <= 0 or length > MAX_BODY_BYTES:
                 return self._refuse(413, {"error": "invalid body size"})
+            body = self.rfile.read(length)
+            if len(body) < length:  # the client stopped sending; what arrived may still parse (RFC 9112 8)
+                return self._send(400, {"error": "body is shorter than its Content-Length"})
             try:
-                messages = validate_chat_request(json.loads(self.rfile.read(length)))
+                messages = validate_chat_request(json.loads(body))
             except UnicodeDecodeError:
                 return self._send(400, {"error": "body must be UTF-8 JSON"})
             except RecursionError:  # Python 3.10-3.13 recurse per "[", so a 60 KB body overflows the stack
