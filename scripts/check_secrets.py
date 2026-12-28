@@ -135,7 +135,6 @@ def names(*args: str) -> list[str]:
 # Diffs as the parser below reads them, whatever the user's git is set to: an external diff tool prints no diff at all,
 # and git leaves out the lines of a file it takes for binary, by its content or by a "-diff" attribute.
 DIFF = ("-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--text", "--src-prefix=a/", "--dst-prefix=b/")
-HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
 
 
 def file_name(header: str) -> str:
@@ -148,23 +147,20 @@ def file_name(header: str) -> str:
 
 
 def added_lines(diff: str) -> list[tuple[str, str]]:
-    """The lines a diff adds, with their file. Inside a hunk every line is content, counted by the hunk header, so an
-    added line that itself starts with "++" (it shows as "+++...") is scanned and not taken for a file header."""
+    """The lines a diff adds, with their file. Between a hunk's "@@" and the next file's "diff " every line is content, so
+    an added line that itself starts with "++" (it shows as "+++...") is scanned and not taken for a file header.
+    A merge commit is shown against all its parents at once, "@@@" for two, and each has a column of its own: "++" is a
+    line that neither parent has. The line counts are not used: with -U0 git gets them wrong in a merge."""
     current, out = "?", []
-    old_left = new_left = 0
+    columns = 0  # outside a hunk
     for raw in diff.split("\n"):  # not splitlines(), which also ends a line at a form feed or U+2028 inside it
-        if old_left > 0 or new_left > 0:
-            if raw.startswith("+"):
-                out.append((current, raw[1:]))
-                new_left -= 1
-            elif raw.startswith("-"):
-                old_left -= 1
-            elif not raw.startswith("\\"):  # a context line; "\ No newline at end of file" counts for neither side
-                old_left, new_left = old_left - 1, new_left - 1
-            continue
-        hunk = HUNK.match(raw)
-        if hunk:
-            old_left, new_left = int(hunk.group(1) or 1), int(hunk.group(2) or 1)
+        if raw.startswith("diff "):
+            columns = 0
+        elif raw.startswith("@@"):
+            columns = len(raw) - len(raw.lstrip("@")) - 1
+        elif columns:
+            if raw.startswith("+" * columns):
+                out.append((current, raw[columns:]))
         elif raw.startswith(("+++ b/", '+++ "b/')):
             current = file_name(raw[4:])
         elif raw.startswith("+") and not raw.startswith("+++"):

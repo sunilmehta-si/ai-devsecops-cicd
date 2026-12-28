@@ -277,6 +277,21 @@ class RepositoryTests(unittest.TestCase):
                 self.assertEqual(found["staged"], [("aws-access-key-id", name)])
                 self.assertIn(("aws-access-key-id", name), found["history"])
 
+    def test_a_line_only_a_merge_adds_is_scanned_whole(self):
+        """git shows a merge commit against all its parents at once, with a + for each of them before the line."""
+        self.scan({"app.env.txt": b"a=1\n"})
+        branch = subprocess.run(["git", "branch", "--show-current"], check=True, capture_output=True, text=True).stdout.strip()
+        self.git("checkout", "-q", "-b", "side")
+        self.scan({"app.env.txt": b"a=2\n"})
+        self.git("checkout", "-q", branch)
+        self.scan({"app.env.txt": b"a=3\n"})
+        self.git("merge", "-q", "-s", "ours", "--no-commit", "side")
+        line = "DB_PASS" + "WORD=" + "hunter2" * 3
+        self.scan({"app.env.txt": f"a=3\n{line}\n".encode()})
+        pathlib.Path("app.env.txt").write_text("a=4\n")
+        self.git("commit", "-q", "-a", "-m", "removed")
+        self.assertEqual([(f.rule, f.where.split(":", 1)[1]) for f in cs.run_history()], [("hardcoded-credential", "app.env.txt")])
+
     def test_the_users_diff_settings_do_not_hide_a_line(self):
         config = pathlib.Path(".git/config")
         plain = config.read_text()
