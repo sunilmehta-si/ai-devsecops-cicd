@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Parses every YAML file and applies repo rules (no tabs, workflows declare read-only permissions and do not
-leave their token on disk)."""
+"""Parses every YAML file and applies repo rules (no tabs, workflows declare read-only permissions, their jobs name
+what they write, and none leaves its token on disk)."""
 from __future__ import annotations
 
 import pathlib
@@ -39,6 +39,8 @@ def workflow_problems(doc) -> list[str]:
         if not isinstance(job, dict):
             problems.append(f"job {name} must be a map")
             continue
+        if job.get("permissions") == "write-all":
+            problems.append(f"job {name}: permissions must name what it may write, not write-all")
         steps = job.get("steps") or []
         if not isinstance(steps, list):
             problems.append(f"job {name}: steps must be a list")

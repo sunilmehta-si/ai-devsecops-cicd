@@ -41,6 +41,14 @@ class WorkflowTests(unittest.TestCase):
                                  [".github/workflows/x.yml: top-level permissions may only read; grant write in the job that needs it"])
         self.assertEqual(self.permissions(""), [".github/workflows/x.yml: workflow must declare top-level permissions"])
 
+    def test_a_job_may_not_take_every_write_permission(self):
+        """A job names the writes it needs; write-all hands its steps the whole token, as at the top level."""
+        good = WORKFLOW.replace("{permissions}", "permissions: {}")
+        for block, refused in (("write-all", True), ("read-all", False), ("{}", False), ("{contents: read, id-token: write}", False)):
+            with self.subTest(permissions=block):
+                self.assertEqual(self.check(good.replace("    runs-on:", f"    permissions: {block}\n    runs-on:")),
+                                 [".github/workflows/x.yml: job a: permissions must name what it may write, not write-all"] if refused else [])
+
     def test_a_checkout_may_not_keep_the_token(self):
         good = WORKFLOW.replace("{permissions}", "permissions: {}")
         problem = [".github/workflows/x.yml: job a: checkout must set persist-credentials: false"]
