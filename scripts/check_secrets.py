@@ -95,6 +95,7 @@ class Finding:
 
 def scan_line(line: str) -> list[str]:
     line = line.replace("\0", "")  # UTF-16, which PowerShell writes, puts a NUL beside every ASCII letter
+    line = line.lstrip("\ufeff\ufffd")  # a byte order mark, or UTF-16's, which is not UTF-8 and was replaced
     if ALLOW_MARKER in line:
         return []
     hits = []

@@ -310,6 +310,14 @@ class RepositoryTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 self.assertEqual([where.split(":")[0] for _, where in found[mode]], ["a.lock", "utf16.txt"])
 
+    def test_the_first_line_of_a_file_with_a_byte_order_mark_is_scanned(self):
+        """Notepad and PowerShell put the mark at the start, and a NAME=value line is one that nothing comes before."""
+        line = "DB_PASS" + "WORD=" + "hunter2" * 3 + "\r\n"
+        found = self.scan({f"{code}.txt": line.encode(code) for code in ("utf-16", "utf-8", "utf-8-sig")})
+        for mode in found:
+            with self.subTest(mode=mode):
+                self.assertEqual([where.split(":")[0] for _, where in found[mode]], ["utf-16.txt", "utf-8-sig.txt", "utf-8.txt"])
+
     def test_a_line_with_a_page_break_or_a_lone_carriage_return_is_scanned(self):
         """Through git itself: Python's text mode would turn the carriage return into a newline before the parser."""
         found = self.scan({"a.txt": f"x\rk = {FAKE_AWS}\n".encode(), "b.txt": f"x\fk = {FAKE_AWS}\n".encode()})
