@@ -1,6 +1,11 @@
 import io
 import json
+import os
+import pathlib
+import signal
 import socket
+import subprocess
+import sys
 import threading
 import time
 import unittest
@@ -328,7 +333,7 @@ class StartTests(unittest.TestCase):
     def start(self, **env):
         """The key main() hands to the server for this environment, without serving."""
         with mock.patch.dict("os.environ", env), mock.patch.object(server, "ThreadingHTTPServer"), \
-                mock.patch.object(server, "make_handler") as made:
+                mock.patch.object(server.signal, "signal"), mock.patch.object(server, "make_handler") as made:
             server.main()
         return made.call_args.args[0]
 
@@ -338,6 +343,42 @@ class StartTests(unittest.TestCase):
     def test_a_key_of_white_space_is_refused(self):
         with self.assertRaisesRegex(SystemExit, "refusing to start without auth"):
             self.start(GATEWAY_API_KEY=" " * 20)
+
+
+class StopTests(unittest.TestCase):
+    def test_sigterm_ends_the_gateway_after_the_requests_it_has_begun(self):
+        """The exit code is 0 only if the gateway handles the signal. A process without a handler ends with -SIGTERM,
+        and as process 1 of a container it does not end at all, since Linux drops the signal there."""
+        with socket.create_server(("127.0.0.1", 0)) as free:
+            port = free.getsockname()[1]
+        gateway = subprocess.Popen([sys.executable, "-m", "apps.llm_gateway.server"], stderr=subprocess.PIPE, text=True,
+                                   cwd=pathlib.Path(__file__).resolve().parents[1],
+                                   env={**os.environ, "GATEWAY_API_KEY": TEST_KEY, "PORT": str(port)})
+        self.addCleanup(gateway.stderr.close)
+        self.addCleanup(gateway.wait)
+        self.addCleanup(gateway.kill)
+
+        def connect() -> socket.socket:
+            return socket.create_connection(("127.0.0.1", port), timeout=5)
+
+        for _ in range(100):
+            try:
+                connect().close()
+                break
+            except ConnectionRefusedError:
+                time.sleep(0.1)
+        body = json.dumps({"messages": [{"role": "user", "content": "ping"}]}).encode()
+        with connect() as client:
+            client.sendall(b"POST /v1/chat/completions HTTP/1.1\r\nAuthorization: Bearer " + TEST_KEY.encode()
+                           + b"\r\nContent-Length: %d\r\n\r\n" % len(body) + body[:5])
+            time.sleep(0.5)
+            gateway.send_signal(signal.SIGTERM)
+            time.sleep(1)
+            client.sendall(body[5:])
+            with client.makefile("rb") as answer:
+                self.assertIn(b" 200 ", answer.readline())
+        self.assertEqual(gateway.wait(timeout=5), 0)
+        self.assertNotIn("Traceback", gateway.stderr.read())
 
 
 if __name__ == "__main__":
