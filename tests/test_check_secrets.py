@@ -268,6 +268,15 @@ class RepositoryTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 self.assertEqual(found[mode], [("aws-access-key-id", where)])
 
+    def test_a_file_name_git_puts_in_quotes_is_named(self):
+        """A quote, a backslash or a tab in a name still puts it in quotes in a diff, with core.quotePath off. The name was
+        not read, and the finding named the file before it, which is all a developer is told."""
+        for name in ('a "b" \u00e9.txt', "a\\b.txt", "a\tb.txt", "a\\303.txt"):
+            with self.subTest(name=name):
+                found = self.scan({"a": f"{name}\n".encode(), name: f"{name!r} k = {FAKE_AWS}\n".encode()})
+                self.assertEqual(found["staged"], [("aws-access-key-id", name)])
+                self.assertIn(("aws-access-key-id", name), found["history"])
+
     def test_the_users_diff_settings_do_not_hide_a_line(self):
         config = pathlib.Path(".git/config")
         plain = config.read_text()

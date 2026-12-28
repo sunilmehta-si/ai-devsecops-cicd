@@ -12,6 +12,7 @@ that is a deliberate, harmless fixture.
 from __future__ import annotations
 
 import argparse
+import codecs
 import fnmatch
 import os
 import re
@@ -137,6 +138,15 @@ DIFF = ("-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--text", "--src-
 HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
 
 
+def file_name(header: str) -> str:
+    """The name in a "+++ b/name" line. git ends one that holds a space with a tab, and puts one that holds a quote, a
+    backslash or a control character in quotes, with C's escapes, whatever core.quotePath says."""
+    header = header.rstrip("\t")
+    if header.startswith('"'):
+        header = codecs.escape_decode(header[1:-1].encode())[0].decode("utf-8", "replace")
+    return header[2:]
+
+
 def added_lines(diff: str) -> list[tuple[str, str]]:
     """The lines a diff adds, with their file. Inside a hunk every line is content, counted by the hunk header, so an
     added line that itself starts with "++" (it shows as "+++...") is scanned and not taken for a file header."""
@@ -155,8 +165,8 @@ def added_lines(diff: str) -> list[tuple[str, str]]:
         hunk = HUNK.match(raw)
         if hunk:
             old_left, new_left = int(hunk.group(1) or 1), int(hunk.group(2) or 1)
-        elif raw.startswith("+++ b/"):
-            current = raw[6:].rstrip("\t")  # git ends a name that holds a space with a tab
+        elif raw.startswith(("+++ b/", '+++ "b/')):
+            current = file_name(raw[4:])
         elif raw.startswith("+") and not raw.startswith("+++"):
             out.append((current, raw[1:]))
     return out
