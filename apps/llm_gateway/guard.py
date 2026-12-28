@@ -26,7 +26,8 @@ OUTPUT_SECRETS = [
     re.compile(START + r"(?:AKIA|ASIA)[0-9A-Z]{16}" + END),
     re.compile(START + r"gh[pousr]_[A-Za-z0-9]{36,}" + END),
     re.compile(START + r"github_pat_[A-Za-z0-9_]{80,}" + END),  # GitHub fine-grained personal access token
-    re.compile(START + r"xox[abpors]-[A-Za-z0-9-]{10,}"),  # Slack bot, user and app tokens
+    re.compile(START + r"xox[abpors]-[A-Za-z0-9-]{10,}"),  # Slack bot, user and other workspace tokens
+    re.compile(START + r"xapp-[0-9]-[A-Za-z0-9]+-[0-9]+-[A-Za-z0-9]+"),  # Slack app-level token
     re.compile(START + r"AIza[0-9A-Za-z_\-]{35}"),  # Google API key
     re.compile(START + r"hf_[A-Za-z0-9]{34,}" + END),  # Hugging Face access token
     re.compile(START + r"[rs]k_live_[0-9A-Za-z]{24,}" + END),  # Stripe live secret and restricted keys

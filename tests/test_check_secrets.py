@@ -42,6 +42,10 @@ class ScanLineTests(unittest.TestCase):
                     self.assertIn("google-api-key", cs.scan_line(line))
         self.assertNotIn("google-api-key", cs.scan_line("AIza" + "SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9"))  # longer: not a key
 
+    def test_detects_a_slack_app_level_token(self):
+        self.assertEqual(cs.scan_line("app = " + "xapp-" + "1-A0123456789-" + "9876543210987-" + "ab12cd34" * 8), ["slack-token"])
+        self.assertEqual(cs.scan_line("pip install xapp-framework-python"), [])
+
     def test_detects_every_kind_of_private_key_block(self):
         for kind in ("ENCRYPTED PRIVATE KEY", "PRIVATE KEY", "EC PRIVATE KEY", "PGP PRIVATE KEY BLOCK"):
             with self.subTest(kind=kind):

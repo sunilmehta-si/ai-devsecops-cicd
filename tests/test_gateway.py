@@ -91,6 +91,12 @@ class GuardTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(redact_output(text), text)
 
+    def test_redacts_a_slack_app_level_token(self):
+        """The list said it covers Slack's app tokens, which start with xapp-, not xox."""
+        secret = "xapp-" + "1-A0123456789-" + "9876543210987-" + "ab12cd34" * 8
+        self.assertEqual(redact_output(f"SLACK_APP={secret}\n"), "SLACK_APP=[REDACTED]\n")
+        self.assertEqual(redact_output("the xapp-framework-python package"), "the xapp-framework-python package")
+
     def test_redacts_a_credential_between_underscores_or_after_an_escaped_character(self):
         """_ is a word character, so the key in Markdown's _key_ has no word boundary on either side, nor has one after
         the last digit of %3D or \\u003d, an equals sign in a URL and in JSON."""
