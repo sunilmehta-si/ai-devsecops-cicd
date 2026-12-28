@@ -364,6 +364,13 @@ class StartTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "refusing to start without auth"):
             self.start(GATEWAY_API_KEY=" " * 20)
 
+    def test_a_port_that_is_none_is_refused_by_name(self):
+        """It ended in a traceback from int() or from the socket, which does not say which setting is wrong."""
+        for port in ("", "http", "80.5", "-1", "0", "65536", "tcp://10.0.0.7:8080", "\u0668\u0660"):
+            with self.subTest(port=port), self.assertRaisesRegex(SystemExit, "PORT must be a number from 1 to 65535"):
+                self.start(GATEWAY_API_KEY=TEST_KEY, PORT=port)
+        self.start(GATEWAY_API_KEY=TEST_KEY, PORT="8080\n")
+
 
 class StopTests(unittest.TestCase):
     def test_sigterm_ends_the_gateway_after_the_requests_it_has_begun(self):

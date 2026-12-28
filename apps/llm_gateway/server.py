@@ -148,7 +148,10 @@ def main() -> None:
     api_key = os.environ.get("GATEWAY_API_KEY", "").strip()
     if len(api_key) < 16:
         raise SystemExit("GATEWAY_API_KEY must be set (16+ characters); refusing to start without auth")
-    gateway = ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "8080"))), make_handler(api_key))
+    port = os.environ.get("PORT", "8080").strip()
+    if not re.fullmatch(r"[0-9]{1,5}", port) or not 0 < int(port) < 65536:
+        raise SystemExit(f"PORT must be a number from 1 to 65535, not {port!r}")
+    gateway = ThreadingHTTPServer(("0.0.0.0", int(port)), make_handler(api_key))
     gateway.daemon_threads = False  # so that closing the server waits for the requests it has begun to answer
     # In its container the gateway is process 1, and Linux drops a SIGTERM that process 1 has no handler for: every
     # stop and rollout waited out the grace period and ended in SIGKILL. shutdown() waits for the loop in this thread
