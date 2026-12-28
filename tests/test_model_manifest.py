@@ -60,6 +60,15 @@ class ManifestTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             mm.create(self.root)
 
+    def test_a_lightning_checkpoint_is_a_pickle_too(self):
+        """torch.load opens a .ckpt file as it does a .pt file, and runs the code pickled in it."""
+        for name in ("epoch=3-step=900.ckpt", "LAST.CKPT"):
+            with self.subTest(name=name):
+                (self.root / name).write_bytes(b"x")
+                with self.assertRaisesRegex(ValueError, "unsafe serialization formats refused: " + name):
+                    mm.create(self.root)
+                (self.root / name).unlink()
+
     def test_cli_round_trip(self):
         self.assertEqual(mm.main(["create", str(self.root)]), 0)
         self.assertEqual(mm.main(["verify", str(self.root)]), 0)

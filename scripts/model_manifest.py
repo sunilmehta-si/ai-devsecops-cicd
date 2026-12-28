@@ -12,7 +12,7 @@ import json
 import pathlib
 import sys
 
-UNSAFE_SUFFIXES = {".pkl", ".pickle", ".pt", ".pth", ".bin", ".joblib"}
+UNSAFE_SUFFIXES = {".pkl", ".pickle", ".pt", ".pth", ".bin", ".ckpt", ".joblib"}
 
 
 def digest(path: pathlib.Path) -> str:

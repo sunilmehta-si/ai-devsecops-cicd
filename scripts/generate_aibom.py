@@ -14,7 +14,7 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SHA256 = re.compile(r"[0-9a-f]{64}")
 # The formats scripts/model_manifest.py refuses by file suffix; compared without a leading dot and in any case.
-UNSAFE_SERIALIZATION = {"pickle", "pkl", "pt", "pth", "bin", "joblib"}
+UNSAFE_SERIALIZATION = {"pickle", "pkl", "pt", "pth", "bin", "ckpt", "joblib"}
 FIRST_PARTY, TRUSTED_HOSTS = "first-party", ("huggingface.co/",)
 
 

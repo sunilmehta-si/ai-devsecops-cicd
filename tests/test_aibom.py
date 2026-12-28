@@ -47,7 +47,7 @@ class ValidationTests(unittest.TestCase):
         manifest = importlib.util.spec_from_file_location("model_manifest", path.with_name("model_manifest.py"))
         module = importlib.util.module_from_spec(manifest)
         manifest.loader.exec_module(module)
-        for name in [*module.UNSAFE_SUFFIXES, *(s.lstrip(".").upper() for s in module.UNSAFE_SUFFIXES), "Pickle"]:
+        for name in ["ckpt", *module.UNSAFE_SUFFIXES, *(s.lstrip(".").upper() for s in module.UNSAFE_SUFFIXES), "Pickle"]:
             with self.subTest(serialization=name):
                 self.assertTrue(any("unsafe serialization" in p for p in aibom.validate({**GOOD, "serialization": name})))
 
@@ -122,7 +122,8 @@ class PathTests(unittest.TestCase):
 
     def test_a_pickle_file_is_refused_whatever_the_entry_calls_it(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(aibom, "ROOT", pathlib.Path(tmp).resolve()):
-            for name, refused in (("model.pkl", True), ("weights.PT", True), ("pytorch_model.bin", True), ("model.safetensors", False)):
+            for name, refused in (("model.pkl", True), ("weights.PT", True), ("pytorch_model.bin", True),
+                                  ("last.ckpt", True), ("model.safetensors", False)):
                 pathlib.Path(tmp, name).write_bytes(b"x")
                 with self.subTest(path=name):
                     problems = aibom.validate({**GOOD, "source": "first-party", "path": name})
