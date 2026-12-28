@@ -15,7 +15,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 # The one image the signature policy verifies; any other image would run unsigned.
 IMAGE_REPOSITORY = "ghcr.io/sunilmehta-si/ai-devsecops-cicd"
 NO_NAME = "<no name>"
-WORKLOAD_KINDS = {"Pod", "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job", "CronJob"}
+WORKLOAD_KINDS = {"Pod", "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "ReplicationController", "Job", "CronJob"}
 
 # A quantity that is more than zero has a digit other than 0 before its exponent or unit: 100m and 0.5, not 0Mi or 0e3.
 MORE_THAN_ZERO = re.compile(r"\s*\+?[0.]*[1-9]")

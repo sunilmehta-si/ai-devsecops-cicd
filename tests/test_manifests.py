@@ -94,7 +94,7 @@ class ManifestTests(unittest.TestCase):
         spec = copy.deepcopy(GOOD["spec"]["template"]["spec"])
         spec["containers"][0]["securityContext"]["privileged"] = True
         template = {"template": {"spec": spec}}
-        for kind in ("Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job"):
+        for kind in ("Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "ReplicationController", "Job"):
             with self.subTest(kind=kind):
                 self.assertTrue(vm.check_workload({"kind": kind, "metadata": {"name": "x"}, "spec": template}))
         cron = {"kind": "CronJob", "metadata": {"name": "x"}, "spec": {"jobTemplate": {"spec": template}}}
