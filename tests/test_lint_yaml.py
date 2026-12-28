@@ -41,6 +41,14 @@ class WorkflowTests(unittest.TestCase):
                                  [".github/workflows/x.yml: top-level permissions may only read; grant write in the job that needs it"])
         self.assertEqual(self.permissions(""), [".github/workflows/x.yml: workflow must declare top-level permissions"])
 
+    def test_a_job_may_not_take_every_write_permission(self):
+        """A job names the writes it needs; write-all hands its steps the whole token, as at the top level."""
+        good = WORKFLOW.replace("{permissions}", "permissions: {}")
+        for block, refused in (("write-all", True), ("read-all", False), ("{}", False), ("{contents: read, id-token: write}", False)):
+            with self.subTest(permissions=block):
+                self.assertEqual(self.check(good.replace("    runs-on:", f"    permissions: {block}\n    runs-on:")),
+                                 [".github/workflows/x.yml: job a: permissions must name what it may write, not write-all"] if refused else [])
+
     def test_a_checkout_may_not_keep_the_token(self):
         good = WORKFLOW.replace("{permissions}", "permissions: {}")
         problem = [".github/workflows/x.yml: job a: checkout must set persist-credentials: false"]
@@ -57,6 +65,20 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual(self.check(keeps),
                                  [".github/workflows/x.yml: job a: checkout must set persist-credentials: false"])
                 self.assertEqual(self.check(good.replace("actions/checkout", name)), [])
+
+    def test_a_file_that_is_not_a_workflow_is_a_problem_not_a_traceback(self):
+        nothing = [".github/workflows/x.yml: is not a workflow, which is a map with jobs"]
+        for text in ("- a\n- b\n", "just text\n", "7\n", "", "# nothing but a comment\n", "---\n"):
+            with self.subTest(text=text):
+                self.assertEqual(self.check(text), nothing)
+        for jobs, where in (("[a, b]", "jobs"), ("text", "jobs"), ("{a: text}", "job a"), ("{a: [b]}", "job a"), ("{a:}", "job a"),
+                            ("{a: {steps: text}}", "job a: steps"), ("{a: {steps: {b: c}}}", "job a: steps"),
+                            ("{a: {steps: [text]}}", "job a: step 1"), ("{a: {steps: [{run: x}, null]}}", "job a: step 2")):
+            kind = "list" if where.endswith("steps") else "map"
+            with self.subTest(jobs=jobs):
+                self.assertEqual(self.check("permissions: {}\njobs: " + jobs), [f".github/workflows/x.yml: {where} must be a {kind}"])
+        keeps = "permissions: {}\njobs: {a: {steps: [{uses: actions/checkout@v7, with: text}]}}"
+        self.assertEqual(self.check(keeps), [".github/workflows/x.yml: job a: checkout must set persist-credentials: false"])
 
 
 if __name__ == "__main__":

@@ -16,20 +16,22 @@ CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x84\x86-\x9f]")
 # non-joiner are kept: Indic and Persian scripts and emoji sequences need them.
 INVISIBLE_CHARS = re.compile("[\u200b\u2060-\u2064\ufeff\u202a-\u202e\u2066-\u2069\U000e0000-\U000e007f]")
 
-# Output redaction: credentials must never leave the gateway, even if a model emits one. re.ASCII, so \b sees a word
-# boundary between a Chinese or Japanese character and the key that follows it without a space.
-# A key starts at a word boundary, or right after a line break or tab written as an escape: a model that prints JSON
-# or code writes them as \n, \r and \t, and that n, r or t is a word character with no boundary after it.
-START = r"(?:\b|(?<=\\[nrt]))"
+# Output redaction: credentials must never leave the gateway, even if a model emits one. A key starts where no ASCII letter
+# or digit comes before it. Not at a \b: Chinese and Japanese put no space before the key and their characters are word
+# characters, and so is the _ of Markdown's _key_. It also starts right after a character written as an escape, whose last
+# letter or digit is not part of the word: \n, \r and \t where a model prints JSON or code, \u003d there and %3D in a URL.
+START = r"(?:(?<![A-Za-z0-9])|(?<=\\[nrt])|(?<=\\u[0-9A-Fa-f]{4})|(?<=%[0-9A-Fa-f]{2}))"
+END = r"(?![A-Za-z0-9])"
 OUTPUT_SECRETS = [
-    re.compile(START + r"(?:AKIA|ASIA)[0-9A-Z]{16}\b", re.ASCII),
-    re.compile(START + r"gh[pousr]_[A-Za-z0-9]{36,}\b", re.ASCII),
-    re.compile(START + r"github_pat_[A-Za-z0-9_]{80,}\b", re.ASCII),  # GitHub fine-grained personal access token
-    re.compile(START + r"xox[abpors]-[A-Za-z0-9-]{10,}", re.ASCII),  # Slack bot, user and app tokens
-    re.compile(START + r"AIza[0-9A-Za-z_\-]{35}", re.ASCII),  # Google API key
-    re.compile(START + r"hf_[A-Za-z0-9]{34,}\b", re.ASCII),  # Hugging Face access token
-    re.compile(START + r"[rs]k_live_[0-9A-Za-z]{24,}\b", re.ASCII),  # Stripe live secret and restricted keys
-    re.compile(START + r"sk-(?:ant-|proj-)?[A-Za-z0-9_\-]{20,}\b", re.ASCII),
+    re.compile(START + r"(?:AKIA|ASIA)[0-9A-Z]{16}" + END),
+    re.compile(START + r"gh[pousr]_[A-Za-z0-9]{36,}" + END),
+    re.compile(START + r"github_pat_[A-Za-z0-9_]{80,}" + END),  # GitHub fine-grained personal access token
+    re.compile(START + r"xox[abpors]-[A-Za-z0-9-]{10,}"),  # Slack bot, user and other workspace tokens
+    re.compile(START + r"xapp-[0-9]-[A-Za-z0-9]+-[0-9]+-[A-Za-z0-9]+"),  # Slack app-level token
+    re.compile(START + r"AIza[0-9A-Za-z_\-]{35}"),  # Google API key
+    re.compile(START + r"hf_[A-Za-z0-9]{34,}" + END),  # Hugging Face access token
+    re.compile(START + r"[rs]k_live_[0-9A-Za-z]{24,}" + END),  # Stripe live secret and restricted keys
+    re.compile(START + r"sk-(?:ant-|proj-)?[A-Za-z0-9_\-]{20,}" + END),
     # The whole block, not just its first line: the key is the base64 between BEGIN and END. Any kind (RSA, EC, DSA,
     # OPENSSH, ENCRYPTED, PGP ... KEY BLOCK); a block cut off before its END is redacted to the end of the text.
     re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\Z)",

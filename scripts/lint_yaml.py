@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Parses every YAML file and applies repo rules (no tabs, workflows declare read-only permissions and do not
-leave their token on disk)."""
+"""Parses every YAML file and applies repo rules (no tabs, workflows declare read-only permissions, their jobs name
+what they write, and none leaves its token on disk)."""
 from __future__ import annotations
 
 import pathlib
@@ -24,6 +24,39 @@ def read_only(permissions) -> bool:
     return permissions == "read-all"
 
 
+def workflow_problems(doc) -> list[str]:
+    if not isinstance(doc, dict):
+        return ["is not a workflow, which is a map with jobs"]
+    problems = []
+    if "permissions" not in doc:
+        problems.append("workflow must declare top-level permissions")
+    elif not read_only(doc["permissions"]):
+        problems.append("top-level permissions may only read; grant write in the job that needs it")
+    jobs = doc.get("jobs") or {}
+    if not isinstance(jobs, dict):
+        return problems + ["jobs must be a map"]
+    for name, job in jobs.items():
+        if not isinstance(job, dict):
+            problems.append(f"job {name} must be a map")
+            continue
+        if job.get("permissions") == "write-all":
+            problems.append(f"job {name}: permissions must name what it may write, not write-all")
+        steps = job.get("steps") or []
+        if not isinstance(steps, list):
+            problems.append(f"job {name}: steps must be a list")
+            continue
+        for number, step in enumerate(steps, 1):
+            if not isinstance(step, dict):
+                problems.append(f"job {name}: step {number} must be a map")
+                continue
+            # By default checkout leaves the token on disk. In lower case: GitHub runs Actions/Checkout as the same action.
+            inputs = step.get("with")
+            if str(step.get("uses", "")).lower().startswith("actions/checkout@") \
+                    and (not isinstance(inputs, dict) or inputs.get("persist-credentials") is not False):
+                problems.append(f"job {name}: checkout must set persist-credentials: false")
+    return problems
+
+
 def check(path: pathlib.Path) -> list[str]:
     text = path.read_text()
     rel = path.relative_to(ROOT)
@@ -35,17 +68,8 @@ def check(path: pathlib.Path) -> list[str]:
     except yaml.YAMLError as exc:
         return problems + [f"{rel}: invalid YAML ({exc.__class__.__name__})"]
     if rel.parts[:2] == (".github", "workflows"):
-        for doc in docs:
-            if "permissions" not in doc:
-                problems.append(f"{rel}: workflow must declare top-level permissions")
-            elif not read_only(doc["permissions"]):
-                problems.append(f"{rel}: top-level permissions may only read; grant write in the job that needs it")
-            for name, job in (doc.get("jobs") or {}).items():
-                for step in job.get("steps") or []:  # by default checkout leaves the token on disk
-                    # In lower case: GitHub runs Actions/Checkout as the same action.
-                    if str(step.get("uses", "")).lower().startswith("actions/checkout@") \
-                            and (step.get("with") or {}).get("persist-credentials") is not False:
-                        problems.append(f"{rel}: job {name}: checkout must set persist-credentials: false")
+        for doc in docs or [None]:  # an empty file is no workflow either
+            problems += [f"{rel}: {problem}" for problem in workflow_problems(doc)]
     return problems
 
 

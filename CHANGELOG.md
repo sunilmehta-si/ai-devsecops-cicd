@@ -101,6 +101,20 @@
   environment marker of the entry it replaces.
 - The Semgrep job installs wcmatch 13.0, which fixes a denial of service in patterns with several `**`
   (GHSA-5fhc-4v76-7q52). Every Semgrep release up to 1.190.0 pins an older one.
+- Gateway: SIGTERM stops it, after the requests it has begun. As process 1 of its container it ignored the signal,
+  so every rollout waited out the grace period. The pod now waits five seconds before the signal (a `preStop` sleep,
+  Kubernetes 1.30 or newer), while the nodes learn that it is going.
+- Gateway: a key between underscores (Markdown's `_key_`) or after `%3D` or `\u003d` is redacted, and so is a Slack
+  app-level token (`xapp-`). A `PORT` that is not a port is refused by name.
+- Secret scanner: a `NAME=value` line that only a merge commit adds, or that follows a byte order mark, is found. A
+  finding in a file whose name git puts in quotes named the file before it. It knows `xapp-` tokens too.
+- Agent policy: `credentials.json`, `kubeconfig`, `*.kubeconfig` and `.git-credentials` are protected.
+- YAML lint refuses `permissions: write-all` in a job too. A workflow file that is a list, a word or empty is a
+  problem with its name; it was a traceback, or passed.
+- Model manifest and AI-BOM refuse `.ckpt` as they do `.pt`. The AI-BOM refuses a field that is not text:
+  `serialization: [pickle]` passed.
+- The offline manifest check reads ReplicationControllers, and a malformed file or field is a problem, not a
+  traceback.
 
 ### Added
 - The AI security corpus has 27 cases, up from 24.

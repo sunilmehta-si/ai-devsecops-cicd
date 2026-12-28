@@ -22,10 +22,12 @@ class ToolPolicy:
     approval_required: frozenset[str] = frozenset({"write_file"})
     allowed_hosts: frozenset[str] = frozenset({"api.github.com"})
     # Files and directories that hold credentials: SSH keys of every type (and the whole .ssh directory), GnuPG,
-    # netrc, Docker's registry logins (.docker/config.json), npm and PyPI upload tokens, cloud and cluster logins.
+    # netrc, Docker's registry logins (.docker/config.json), npm and PyPI upload tokens, cloud and cluster logins
+    # (a kubeconfig is any file kubectl is pointed at, so *.kubeconfig is blocked too), git's plain-text password store.
     blocked_names: tuple[str, ...] = field(default=(
         ".env", "credentials", ".aws", ".kube", ".git", ".ssh", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519",
         "id_ecdsa_sk", "id_ed25519_sk", ".gnupg", ".netrc", ".docker", ".npmrc", ".pypirc",
+        "credentials.json", "kubeconfig", ".git-credentials",
     ))
 
     def check_tool(self, tool: str, approved: bool = False) -> None:
@@ -58,7 +60,7 @@ class ToolPolicy:
         # ".git::$INDEX_ALLOCATION" name protected files too.
         blocked = {name.casefold() for name in self.blocked_names}
         names = [part.split(":", 1)[0].rstrip(". ").casefold() or part for part in resolved.parts]
-        if any(name in blocked or name.startswith(".env") for name in names):
+        if any(name in blocked or name.startswith(".env") or name.endswith(".kubeconfig") for name in names):
             raise PolicyDenied("path targets a protected file")
         return str(resolved)
 

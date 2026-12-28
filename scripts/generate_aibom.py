@@ -14,7 +14,7 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SHA256 = re.compile(r"[0-9a-f]{64}")
 # The formats scripts/model_manifest.py refuses by file suffix; compared without a leading dot and in any case.
-UNSAFE_SERIALIZATION = {"pickle", "pkl", "pt", "pth", "bin", "joblib"}
+UNSAFE_SERIALIZATION = {"pickle", "pkl", "pt", "pth", "bin", "ckpt", "joblib"}
 FIRST_PARTY, TRUSTED_HOSTS = "first-party", ("huggingface.co/",)
 
 
@@ -49,6 +49,10 @@ def validate(entry: dict) -> list[str]:
     for key in ("id", "name", "version", "source", "license", "serialization"):
         if not entry.get(key):
             problems.append(f"{ident}: missing {key}")
+    # The checks below compare text, and CycloneDX takes nothing else here: [pickle] was not found among the unsafe formats.
+    for key in ("id", "name", "source", "license", "serialization", "purpose", "sha256"):
+        if entry.get(key) is not None and not isinstance(entry[key], str):
+            problems.append(f"{ident}: {key} must be text, YAML read it as {entry[key]!r}")
     # Without quotes YAML reads 1.10 as the number 1.1, 010 as 8 and 1_0 as 10, and the bill of materials would name
     # a version that is not the model's.
     if isinstance(entry.get("version"), (int, float)):
@@ -56,7 +60,7 @@ def validate(entry: dict) -> list[str]:
     source = str(entry.get("source", ""))
     if source and source != FIRST_PARTY and not source.startswith(TRUSTED_HOSTS):
         problems.append(f"{ident}: source {source!r} is not in the trusted list")
-    if str(entry.get("serialization")).lower().removeprefix(".") in UNSAFE_SERIALIZATION:
+    if str(entry.get("serialization")).strip().lower().removeprefix(".") in UNSAFE_SERIALIZATION:
         problems.append(f"{ident}: unsafe serialization {entry['serialization']!r}; use safetensors or gguf")
     if "path" in entry:
         if not in_repository(entry["path"]):
@@ -82,7 +86,7 @@ def build_bom(entries: list[dict]) -> dict:
             "properties": [
                 {"name": "source", "value": entry["source"]},
                 {"name": "serialization", "value": entry["serialization"]},
-                {"name": "purpose", "value": entry.get("purpose", "")},
+                {"name": "purpose", "value": entry.get("purpose") or ""},
             ],
         })
     return {"bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1, "components": components}

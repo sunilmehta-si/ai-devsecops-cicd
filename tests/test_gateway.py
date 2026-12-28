@@ -1,6 +1,11 @@
 import io
 import json
+import os
+import pathlib
+import signal
 import socket
+import subprocess
+import sys
 import threading
 import time
 import unittest
@@ -86,6 +91,25 @@ class GuardTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(redact_output(text), text)
 
+    def test_redacts_a_slack_app_level_token(self):
+        """The list said it covers Slack's app tokens, which start with xapp-, not xox."""
+        secret = "xapp-" + "1-A0123456789-" + "9876543210987-" + "ab12cd34" * 8
+        self.assertEqual(redact_output(f"SLACK_APP={secret}\n"), "SLACK_APP=[REDACTED]\n")
+        self.assertEqual(redact_output("the xapp-framework-python package"), "the xapp-framework-python package")
+
+    def test_redacts_a_credential_between_underscores_or_after_an_escaped_character(self):
+        """_ is a word character, so the key in Markdown's _key_ has no word boundary on either side, nor has one after
+        the last digit of %3D or \\u003d, an equals sign in a URL and in JSON."""
+        secrets = ["AKIA" + "ABCDEFGHIJKLMNOP", "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8", "xoxb-" + "1234567890-abcdefghij",
+                   "hf_" + "AbCdEfGhIjKlMnOpQrStUvWxYz01234567", "AIza" + "SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q",
+                   "sk_" + "live_" + "4eC39HqLyjWDarjtT1zdp7dc0Q"]
+        for secret in secrets:
+            for text in ("it is _%s_ now", "**__%s__**", "https://x.example/?q=key%%3D%s&v=1", '{"q": "a\\u003d%s\\u0026b"}'):
+                with self.subTest(prefix=secret[:4], text=text):
+                    self.assertEqual(redact_output(text % secret), text % "[REDACTED]")
+        openai = "sk-" + "a1B2c3D4" * 4  # its own characters include _, so the closing one goes with it
+        self.assertEqual(redact_output(f"it is _{openai}_ now"), "it is _[REDACTED] now")
+
     def test_a_private_key_is_redacted_whole(self):
         body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7"
         for kind in ("RSA PRIVATE KEY", "PRIVATE KEY", "ENCRYPTED PRIVATE KEY", "DSA PRIVATE KEY", "PGP PRIVATE KEY BLOCK"):
@@ -98,7 +122,8 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(redact_output(f"a\n{block}\nb"), "a\n[REDACTED]\nb")  # the text after END stays
 
     def test_ordinary_text_is_not_redacted(self):
-        for text in ("the skeleton key", "xox-tic-tac", "hf_ is a prefix", "AIza", "sk_live_short"):
+        for text in ("the skeleton key", "xox-tic-tac", "hf_ is a prefix", "AIza", "sk_live_short",
+                     "XAKIA" + "ABCDEFGHIJKLMNOP", "AKIA" + "ABCDEFGHIJKLMNOPQRS"):  # part of a longer word
             with self.subTest(text=text):
                 self.assertEqual(redact_output(text), text)
 
@@ -328,7 +353,7 @@ class StartTests(unittest.TestCase):
     def start(self, **env):
         """The key main() hands to the server for this environment, without serving."""
         with mock.patch.dict("os.environ", env), mock.patch.object(server, "ThreadingHTTPServer"), \
-                mock.patch.object(server, "make_handler") as made:
+                mock.patch.object(server.signal, "signal"), mock.patch.object(server, "make_handler") as made:
             server.main()
         return made.call_args.args[0]
 
@@ -338,6 +363,49 @@ class StartTests(unittest.TestCase):
     def test_a_key_of_white_space_is_refused(self):
         with self.assertRaisesRegex(SystemExit, "refusing to start without auth"):
             self.start(GATEWAY_API_KEY=" " * 20)
+
+    def test_a_port_that_is_none_is_refused_by_name(self):
+        """It ended in a traceback from int() or from the socket, which does not say which setting is wrong."""
+        for port in ("", "http", "80.5", "-1", "0", "65536", "tcp://10.0.0.7:8080", "\u0668\u0660"):
+            with self.subTest(port=port), self.assertRaisesRegex(SystemExit, "PORT must be a number from 1 to 65535"):
+                self.start(GATEWAY_API_KEY=TEST_KEY, PORT=port)
+        self.start(GATEWAY_API_KEY=TEST_KEY, PORT="8080\n")
+
+
+class StopTests(unittest.TestCase):
+    def test_sigterm_ends_the_gateway_after_the_requests_it_has_begun(self):
+        """The exit code is 0 only if the gateway handles the signal. A process without a handler ends with -SIGTERM,
+        and as process 1 of a container it does not end at all, since Linux drops the signal there."""
+        with socket.create_server(("127.0.0.1", 0)) as free:
+            port = free.getsockname()[1]
+        gateway = subprocess.Popen([sys.executable, "-m", "apps.llm_gateway.server"], stderr=subprocess.PIPE, text=True,
+                                   cwd=pathlib.Path(__file__).resolve().parents[1],
+                                   env={**os.environ, "GATEWAY_API_KEY": TEST_KEY, "PORT": str(port)})
+        self.addCleanup(gateway.stderr.close)
+        self.addCleanup(gateway.wait)
+        self.addCleanup(gateway.kill)
+
+        def connect() -> socket.socket:
+            return socket.create_connection(("127.0.0.1", port), timeout=5)
+
+        for _ in range(100):
+            try:
+                connect().close()
+                break
+            except ConnectionRefusedError:
+                time.sleep(0.1)
+        body = json.dumps({"messages": [{"role": "user", "content": "ping"}]}).encode()
+        with connect() as client:
+            client.sendall(b"POST /v1/chat/completions HTTP/1.1\r\nAuthorization: Bearer " + TEST_KEY.encode()
+                           + b"\r\nContent-Length: %d\r\n\r\n" % len(body) + body[:5])
+            time.sleep(0.5)
+            gateway.send_signal(signal.SIGTERM)
+            time.sleep(1)
+            client.sendall(body[5:])
+            with client.makefile("rb") as answer:
+                self.assertIn(b" 200 ", answer.readline())
+        self.assertEqual(gateway.wait(timeout=5), 0)
+        self.assertNotIn("Traceback", gateway.stderr.read())
 
 
 if __name__ == "__main__":

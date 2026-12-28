@@ -8,6 +8,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+import yaml
+
 path = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "generate_aibom.py"
 spec = importlib.util.spec_from_file_location("generate_aibom", path)
 aibom = importlib.util.module_from_spec(spec)
@@ -47,7 +49,7 @@ class ValidationTests(unittest.TestCase):
         manifest = importlib.util.spec_from_file_location("model_manifest", path.with_name("model_manifest.py"))
         module = importlib.util.module_from_spec(manifest)
         manifest.loader.exec_module(module)
-        for name in [*module.UNSAFE_SUFFIXES, *(s.lstrip(".").upper() for s in module.UNSAFE_SUFFIXES), "Pickle"]:
+        for name in ["ckpt", *module.UNSAFE_SUFFIXES, *(s.lstrip(".").upper() for s in module.UNSAFE_SUFFIXES), "Pickle"]:
             with self.subTest(serialization=name):
                 self.assertTrue(any("unsafe serialization" in p for p in aibom.validate({**GOOD, "serialization": name})))
 
@@ -86,6 +88,21 @@ class InventoryTests(unittest.TestCase):
                 self.assertEqual((status, components), (1, None))
                 self.assertIn(f"m: version must be in quotes, YAML read it as {read}\n", err)
 
+    def test_a_field_that_is_not_text_is_refused(self):
+        """A list of formats was not looked up among the pickle ones, and a date ended the command in a traceback."""
+        for field, value, read in (("serialization", "[pickle]", "['pickle']"), ("serialization", "{pickle: 1}", "{'pickle': 1}"),
+                                   ("purpose", "2026-12-28", "datetime.date(2026, 12, 28)"), ("name", "1.10", "1.1"),
+                                   ("id", "010", "8"), ("license", "[MIT]", "['MIT']"), ("source", "yes", "True"),
+                                   ("sha256", "1" * 64, "1" * 64)):
+            entry = {**{k: repr(v) for k, v in GOOD.items()}, field: value}
+            with self.subTest(field=field, value=value):
+                problems = aibom.validate(yaml.safe_load("\n".join(f"{k}: {v}" for k, v in entry.items())))
+                self.assertTrue(any(p.endswith(f": {field} must be text, YAML read it as {read}") for p in problems), problems)
+        for purpose in ("", None, "Summaries"):
+            self.assertEqual(aibom.validate({**GOOD, "purpose": purpose}), [])
+        for name in ("pickle ", " .PKL"):
+            self.assertTrue(any("unsafe serialization" in p for p in aibom.validate({**GOOD, "serialization": name})))
+
     def test_an_inventory_without_a_list_of_models_is_refused(self):
         """A misspelt or empty "models:" left a bill of materials that names no model, which CI would attest; the
         others ended in a traceback."""
@@ -122,7 +139,8 @@ class PathTests(unittest.TestCase):
 
     def test_a_pickle_file_is_refused_whatever_the_entry_calls_it(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(aibom, "ROOT", pathlib.Path(tmp).resolve()):
-            for name, refused in (("model.pkl", True), ("weights.PT", True), ("pytorch_model.bin", True), ("model.safetensors", False)):
+            for name, refused in (("model.pkl", True), ("weights.PT", True), ("pytorch_model.bin", True),
+                                  ("last.ckpt", True), ("model.safetensors", False)):
                 pathlib.Path(tmp, name).write_bytes(b"x")
                 with self.subTest(path=name):
                     problems = aibom.validate({**GOOD, "source": "first-party", "path": name})

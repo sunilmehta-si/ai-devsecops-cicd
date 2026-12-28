@@ -50,6 +50,12 @@ spec:
             limits:
               cpu: 500m
               memory: 128Mi
+          # On SIGTERM the gateway takes no new connections, but the nodes go on sending it some until they learn that
+          # the pod is going. It gets the signal after they have had these seconds to do so.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
           readinessProbe:
             httpGet:
               path: /healthz

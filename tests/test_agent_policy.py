@@ -41,6 +41,17 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(POLICY.resolve_path("docs/ssh.md"), "/workspace/docs/ssh.md")
         self.assertEqual(POLICY.resolve_path("docker/Dockerfile"), "/workspace/docker/Dockerfile")
 
+    def test_credentials_files_the_repository_never_commits_are_blocked(self):
+        """The secret scanner forbids these names in git, since each holds a login; .git-credentials is what git's own
+        "store" helper writes, passwords in plain text."""
+        for path in ["credentials.json", "gcp/Credentials.JSON", "kubeconfig", "deploy/KUBECONFIG", "prod.kubeconfig",
+                     "x/Prod.KubeConfig", "kubeconfig.", "a\\credentials.json", ".git-credentials", ".kube/config", ".KUBE/Config"]:
+            with self.subTest(path=path), self.assertRaises(PolicyDenied):
+                POLICY.resolve_path(path)
+        for path in ["docs/credentials.md", "docs/kubeconfig.md", "src/credentials.py", ".gitignore", ".github/workflows/ci.yml"]:
+            with self.subTest(path=path):
+                self.assertEqual(POLICY.resolve_path(path), f"/workspace/{path}")
+
     def test_protected_files_blocked_in_any_case(self):
         for path in [".ENV", "app/.Env.local", ".Git/config", "x/ID_RSA", ".AWS/credentials",
                      ".\u017fsh/config", "x/id_r\u017fa", ".aw\u017f/config"]:  # U+017F, long s, folds to "s"

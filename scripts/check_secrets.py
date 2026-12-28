@@ -12,6 +12,7 @@ that is a deliberate, harmless fixture.
 from __future__ import annotations
 
 import argparse
+import codecs
 import fnmatch
 import os
 import re
@@ -25,7 +26,7 @@ RULES: list[tuple[str, re.Pattern[str]]] = [
     ("aws-access-key-id", re.compile(r"\b(AKIA|ASIA)[0-9A-Z]{16}\b")),
     ("github-token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b")),
     ("github-fine-grained-token", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{50,}\b")),
-    ("slack-token", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}\b")),
+    ("slack-token", re.compile(r"\b(?:xox[abprs]-[A-Za-z0-9-]{10,}|xapp-[0-9]-[A-Za-z0-9]+-[0-9]+-[A-Za-z0-9]+)\b")),
     # Not \b at the end: the last character may be "-", and after a hyphen a quote or a space is no word boundary.
     ("google-api-key", re.compile(r"\bAIza[0-9A-Za-z_\-]{35}(?![0-9A-Za-z_\-])")),
     ("anthropic-api-key", re.compile(r"\bsk-ant-[A-Za-z0-9_\-]{20,}\b")),
@@ -94,6 +95,7 @@ class Finding:
 
 def scan_line(line: str) -> list[str]:
     line = line.replace("\0", "")  # UTF-16, which PowerShell writes, puts a NUL beside every ASCII letter
+    line = line.lstrip("\ufeff\ufffd")  # a byte order mark, or UTF-16's, which is not UTF-8 and was replaced
     if ALLOW_MARKER in line:
         return []
     hits = []
@@ -134,29 +136,34 @@ def names(*args: str) -> list[str]:
 # Diffs as the parser below reads them, whatever the user's git is set to: an external diff tool prints no diff at all,
 # and git leaves out the lines of a file it takes for binary, by its content or by a "-diff" attribute.
 DIFF = ("-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--text", "--src-prefix=a/", "--dst-prefix=b/")
-HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
+
+
+def file_name(header: str) -> str:
+    """The name in a "+++ b/name" line. git ends one that holds a space with a tab, and puts one that holds a quote, a
+    backslash or a control character in quotes, with C's escapes, whatever core.quotePath says."""
+    header = header.rstrip("\t")
+    if header.startswith('"'):
+        header = codecs.escape_decode(header[1:-1].encode())[0].decode("utf-8", "replace")
+    return header[2:]
 
 
 def added_lines(diff: str) -> list[tuple[str, str]]:
-    """The lines a diff adds, with their file. Inside a hunk every line is content, counted by the hunk header, so an
-    added line that itself starts with "++" (it shows as "+++...") is scanned and not taken for a file header."""
+    """The lines a diff adds, with their file. Between a hunk's "@@" and the next file's "diff " every line is content, so
+    an added line that itself starts with "++" (it shows as "+++...") is scanned and not taken for a file header.
+    A merge commit is shown against all its parents at once, "@@@" for two, and each has a column of its own: "++" is a
+    line that neither parent has. The line counts are not used: with -U0 git gets them wrong in a merge."""
     current, out = "?", []
-    old_left = new_left = 0
+    columns = 0  # outside a hunk
     for raw in diff.split("\n"):  # not splitlines(), which also ends a line at a form feed or U+2028 inside it
-        if old_left > 0 or new_left > 0:
-            if raw.startswith("+"):
-                out.append((current, raw[1:]))
-                new_left -= 1
-            elif raw.startswith("-"):
-                old_left -= 1
-            elif not raw.startswith("\\"):  # a context line; "\ No newline at end of file" counts for neither side
-                old_left, new_left = old_left - 1, new_left - 1
-            continue
-        hunk = HUNK.match(raw)
-        if hunk:
-            old_left, new_left = int(hunk.group(1) or 1), int(hunk.group(2) or 1)
-        elif raw.startswith("+++ b/"):
-            current = raw[6:].rstrip("\t")  # git ends a name that holds a space with a tab
+        if raw.startswith("diff "):
+            columns = 0
+        elif raw.startswith("@@"):
+            columns = len(raw) - len(raw.lstrip("@")) - 1
+        elif columns:
+            if raw.startswith("+" * columns):
+                out.append((current, raw[columns:]))
+        elif raw.startswith(("+++ b/", '+++ "b/')):
+            current = file_name(raw[4:])
         elif raw.startswith("+") and not raw.startswith("+++"):
             out.append((current, raw[1:]))
     return out

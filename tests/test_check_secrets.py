@@ -42,6 +42,10 @@ class ScanLineTests(unittest.TestCase):
                     self.assertIn("google-api-key", cs.scan_line(line))
         self.assertNotIn("google-api-key", cs.scan_line("AIza" + "SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9"))  # longer: not a key
 
+    def test_detects_a_slack_app_level_token(self):
+        self.assertEqual(cs.scan_line("app = " + "xapp-" + "1-A0123456789-" + "9876543210987-" + "ab12cd34" * 8), ["slack-token"])
+        self.assertEqual(cs.scan_line("pip install xapp-framework-python"), [])
+
     def test_detects_every_kind_of_private_key_block(self):
         for kind in ("ENCRYPTED PRIVATE KEY", "PRIVATE KEY", "EC PRIVATE KEY", "PGP PRIVATE KEY BLOCK"):
             with self.subTest(kind=kind):
@@ -268,6 +272,30 @@ class RepositoryTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 self.assertEqual(found[mode], [("aws-access-key-id", where)])
 
+    def test_a_file_name_git_puts_in_quotes_is_named(self):
+        """A quote, a backslash or a tab in a name still puts it in quotes in a diff, with core.quotePath off. The name was
+        not read, and the finding named the file before it, which is all a developer is told."""
+        for name in ('a "b" \u00e9.txt', "a\\b.txt", "a\tb.txt", "a\\303.txt"):
+            with self.subTest(name=name):
+                found = self.scan({"a": f"{name}\n".encode(), name: f"{name!r} k = {FAKE_AWS}\n".encode()})
+                self.assertEqual(found["staged"], [("aws-access-key-id", name)])
+                self.assertIn(("aws-access-key-id", name), found["history"])
+
+    def test_a_line_only_a_merge_adds_is_scanned_whole(self):
+        """git shows a merge commit against all its parents at once, with a + for each of them before the line."""
+        self.scan({"app.env.txt": b"a=1\n"})
+        branch = subprocess.run(["git", "branch", "--show-current"], check=True, capture_output=True, text=True).stdout.strip()
+        self.git("checkout", "-q", "-b", "side")
+        self.scan({"app.env.txt": b"a=2\n"})
+        self.git("checkout", "-q", branch)
+        self.scan({"app.env.txt": b"a=3\n"})
+        self.git("merge", "-q", "-s", "ours", "--no-commit", "side")
+        line = "DB_PASS" + "WORD=" + "hunter2" * 3
+        self.scan({"app.env.txt": f"a=3\n{line}\n".encode()})
+        pathlib.Path("app.env.txt").write_text("a=4\n")
+        self.git("commit", "-q", "-a", "-m", "removed")
+        self.assertEqual([(f.rule, f.where.split(":", 1)[1]) for f in cs.run_history()], [("hardcoded-credential", "app.env.txt")])
+
     def test_the_users_diff_settings_do_not_hide_a_line(self):
         config = pathlib.Path(".git/config")
         plain = config.read_text()
@@ -285,6 +313,14 @@ class RepositoryTests(unittest.TestCase):
         for mode in found:
             with self.subTest(mode=mode):
                 self.assertEqual([where.split(":")[0] for _, where in found[mode]], ["a.lock", "utf16.txt"])
+
+    def test_the_first_line_of_a_file_with_a_byte_order_mark_is_scanned(self):
+        """Notepad and PowerShell put the mark at the start, and a NAME=value line is one that nothing comes before."""
+        line = "DB_PASS" + "WORD=" + "hunter2" * 3 + "\r\n"
+        found = self.scan({f"{code}.txt": line.encode(code) for code in ("utf-16", "utf-8", "utf-8-sig")})
+        for mode in found:
+            with self.subTest(mode=mode):
+                self.assertEqual([where.split(":")[0] for _, where in found[mode]], ["utf-16.txt", "utf-8-sig.txt", "utf-8.txt"])
 
     def test_a_line_with_a_page_break_or_a_lone_carriage_return_is_scanned(self):
         """Through git itself: Python's text mode would turn the carriage return into a newline before the parser."""
