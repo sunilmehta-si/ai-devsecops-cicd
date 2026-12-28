@@ -91,6 +91,19 @@ class GuardTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(redact_output(text), text)
 
+    def test_redacts_a_credential_between_underscores_or_after_an_escaped_character(self):
+        """_ is a word character, so the key in Markdown's _key_ has no word boundary on either side, nor has one after
+        the last digit of %3D or \\u003d, an equals sign in a URL and in JSON."""
+        secrets = ["AKIA" + "ABCDEFGHIJKLMNOP", "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8", "xoxb-" + "1234567890-abcdefghij",
+                   "hf_" + "AbCdEfGhIjKlMnOpQrStUvWxYz01234567", "AIza" + "SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q",
+                   "sk_" + "live_" + "4eC39HqLyjWDarjtT1zdp7dc0Q"]
+        for secret in secrets:
+            for text in ("it is _%s_ now", "**__%s__**", "https://x.example/?q=key%%3D%s&v=1", '{"q": "a\\u003d%s\\u0026b"}'):
+                with self.subTest(prefix=secret[:4], text=text):
+                    self.assertEqual(redact_output(text % secret), text % "[REDACTED]")
+        openai = "sk-" + "a1B2c3D4" * 4  # its own characters include _, so the closing one goes with it
+        self.assertEqual(redact_output(f"it is _{openai}_ now"), "it is _[REDACTED] now")
+
     def test_a_private_key_is_redacted_whole(self):
         body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7"
         for kind in ("RSA PRIVATE KEY", "PRIVATE KEY", "ENCRYPTED PRIVATE KEY", "DSA PRIVATE KEY", "PGP PRIVATE KEY BLOCK"):
@@ -103,7 +116,8 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(redact_output(f"a\n{block}\nb"), "a\n[REDACTED]\nb")  # the text after END stays
 
     def test_ordinary_text_is_not_redacted(self):
-        for text in ("the skeleton key", "xox-tic-tac", "hf_ is a prefix", "AIza", "sk_live_short"):
+        for text in ("the skeleton key", "xox-tic-tac", "hf_ is a prefix", "AIza", "sk_live_short",
+                     "XAKIA" + "ABCDEFGHIJKLMNOP", "AKIA" + "ABCDEFGHIJKLMNOPQRS"):  # part of a longer word
             with self.subTest(text=text):
                 self.assertEqual(redact_output(text), text)
 
