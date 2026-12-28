@@ -21,22 +21,33 @@ WORKLOAD_KINDS = {"Pod", "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet",
 MORE_THAN_ZERO = re.compile(r"\s*\+?[0.]*[1-9]")
 
 
+def as_map(value) -> dict:
+    """The value, or an empty map in place of null or of what Kubernetes would not take there, so a rule that needs
+    something in it finds it missing."""
+    return value if isinstance(value, dict) else {}
+
+
+def as_list(value) -> list:
+    """The value, nothing for null, or what stands where a list belongs as its one item, so it is judged, not skipped."""
+    return value if isinstance(value, list) else [] if value is None else [value]
+
+
 def pod_spec(doc: dict) -> dict | None:
     """The pod a workload runs, empty if it does not say; None for a document of any other kind."""
     if not isinstance(doc, dict):
         return None
     if doc.get("kind") == "Pod":
-        return doc.get("spec") or {}
+        return as_map(doc.get("spec"))
     if doc.get("kind") in WORKLOAD_KINDS:
-        spec = doc.get("spec") or {}
+        spec = as_map(doc.get("spec"))
         if doc["kind"] == "CronJob":  # it holds a Job, which holds the pod
-            spec = (spec.get("jobTemplate") or {}).get("spec") or {}
-        return (spec.get("template") or {}).get("spec") or {}
+            spec = as_map(as_map(spec.get("jobTemplate")).get("spec"))
+        return as_map(as_map(spec.get("template")).get("spec"))
     return None
 
 
 def containers_in(spec: dict, *lists: str) -> list[dict]:
-    return [{**c, "name": c.get("name") or NO_NAME} for key in lists for c in spec.get(key) or []]
+    return [{**c, "name": c.get("name") or NO_NAME} for key in lists for c in map(as_map, as_list(spec.get(key)))]
 
 
 def all_containers(spec: dict) -> list[dict]:
@@ -45,14 +56,14 @@ def all_containers(spec: dict) -> list[dict]:
 
 def hardening_problems(spec: dict, name: str) -> list[str]:
     """policies/kyverno/pod-hardening.yaml"""
-    problems = [] if spec.get("containers") else [f"{name}: a pod needs at least one container"]
-    if not (spec.get("securityContext") or {}).get("runAsNonRoot"):
+    problems = [] if as_list(spec.get("containers")) else [f"{name}: a pod needs at least one container"]
+    if not as_map(spec.get("securityContext")).get("runAsNonRoot"):
         problems.append(f"{name}: pod securityContext.runAsNonRoot must be true")
     for key in ("hostNetwork", "hostPID", "hostIPC"):
         if spec.get(key):
             problems.append(f"{name}: {key} is not allowed")
     for c in all_containers(spec):
-        cname, sc = f"{name}/{c['name']}", c.get("securityContext") or {}
+        cname, sc = f"{name}/{c['name']}", as_map(c.get("securityContext"))
         if c["name"] == NO_NAME:
             problems.append(f"{cname}: name is required")
         if sc.get("runAsNonRoot", True) is not True:  # a container's own value overrides the pod's
@@ -63,9 +74,10 @@ def hardening_problems(spec: dict, name: str) -> list[str]:
             problems.append(f"{cname}: allowPrivilegeEscalation must be false")
         if sc.get("readOnlyRootFilesystem") is not True:
             problems.append(f"{cname}: readOnlyRootFilesystem must be true")
-        if "ALL" not in ((sc.get("capabilities") or {}).get("drop") or []):
+        drop = as_map(sc.get("capabilities")).get("drop")
+        if not isinstance(drop, list) or "ALL" not in drop:
             problems.append(f"{cname}: capabilities must drop ALL")
-        if (sc.get("capabilities") or {}).get("add"):  # added back after the drop
+        if as_map(sc.get("capabilities")).get("add"):  # added back after the drop
             problems.append(f"{cname}: capabilities must not be added")
     return problems
 
@@ -74,18 +86,18 @@ def registry_problems(spec: dict, name: str) -> list[str]:
     """policies/kyverno/registry-and-resources.yaml. Ephemeral containers cannot set resources."""
     problems = []
     for c in all_containers(spec):
-        cname, image = f"{name}/{c['name']}", c.get("image") or ""
+        cname, image = f"{name}/{c['name']}", str(c.get("image") or "")
         if not image.startswith((f"{IMAGE_REPOSITORY}:", f"{IMAGE_REPOSITORY}@")):
             problems.append(f"{cname}: image must be {IMAGE_REPOSITORY}")
         if image.endswith(":latest") or (":" not in image.rsplit("/", 1)[-1] and "@" not in image):
             problems.append(f"{cname}: image must use an immutable tag or digest, not latest")
     for c in containers_in(spec, "containers", "initContainers"):
-        cname, res = f"{name}/{c['name']}", c.get("resources") or {}
+        cname, res = f"{name}/{c['name']}", as_map(c.get("resources"))
         # Kubernetes sets a missing request to the limit before admission, so a limit alone is a request too.
-        requests = {**(res.get("limits") or {}), **(res.get("requests") or {})}
+        requests = {**as_map(res.get("limits")), **as_map(res.get("requests"))}
         if not requests.get("cpu") or not requests.get("memory"):
             problems.append(f"{cname}: cpu and memory requests are required")
-        limits = res.get("limits") or {}  # Kubernetes takes a limit of zero, and starts the container without one
+        limits = as_map(res.get("limits"))  # Kubernetes takes a limit of zero, and starts the container without one
         if not all(MORE_THAN_ZERO.match(str(limits.get(key, ""))) for key in ("cpu", "memory")):
             problems.append(f"{cname}: cpu and memory limits are required")
     return problems
@@ -96,7 +108,7 @@ def check_by_policy(doc: dict) -> dict[str, list[str]]:
     spec = pod_spec(doc)
     if spec is None:
         return {}
-    metadata = doc.get("metadata") or {}
+    metadata = as_map(doc.get("metadata"))
     name = f"{doc['kind']}/{metadata.get('name') or metadata.get('generateName') or NO_NAME}"
     return {"pod-hardening": hardening_problems(spec, name), "registry-and-resources": registry_problems(spec, name)}
 
@@ -108,19 +120,24 @@ def check_workload(doc: dict) -> list[str]:
 def objects(doc) -> list:
     """The document, or the objects in it if it is a List, which kubectl applies one by one."""
     if isinstance(doc, dict) and doc.get("kind") == "List":
-        return [o for item in doc.get("items") or [] for o in objects(item)]
+        return [o for item in as_list(doc.get("items")) for o in objects(item)]
     return [doc]
 
 
 def main(argv: list[str]) -> int:
     base = pathlib.Path(argv[0]) if argv else ROOT / "deploy" / "base"
     files = sorted(f for f in base.glob("*") if f.suffix in {".yaml", ".yml"})
-    docs = [o for f in files for d in yaml.safe_load_all(f.read_text()) for o in objects(d)]
+    docs, unread = [], []
+    for f in files:
+        try:
+            docs += [o for d in yaml.safe_load_all(f.read_text(encoding="utf-8")) for o in objects(d)]
+        except (yaml.YAMLError, UnicodeDecodeError) as exc:
+            unread.append(f"{f.name}: is not YAML in UTF-8: {exc}")
     workloads = [d for d in docs if pod_spec(d) is not None]
-    if not workloads:
+    if not workloads and not unread:
         print(f"no workloads found under {base}", file=sys.stderr)
         return 1
-    problems = [p for d in workloads for p in check_workload(d)]
+    problems = unread + [p for d in workloads for p in check_workload(d)]
     for problem in problems:
         print(problem, file=sys.stderr)
     print(f"Validated {len(workloads)} workload(s): {'FAILED' if problems else 'ok'}")

@@ -140,6 +140,37 @@ class ManifestTests(unittest.TestCase):
                 self.assertEqual(vm.main([tmp]), 1)
             self.assertIn("no workloads found", err.getvalue())
 
+    def test_a_file_that_cannot_be_read_as_manifests_is_a_message(self):
+        """One such file ended the check in a traceback, and the problems of the others were not reported."""
+        bad = copy.deepcopy(GOOD)
+        bad["spec"]["template"]["spec"]["hostNetwork"] = True
+        for text in (b"a: [\n", b"a: caf\xe9\n"):
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as tmp:
+                pathlib.Path(tmp, "a.yaml").write_bytes(text)
+                pathlib.Path(tmp, "b.yaml").write_text(yaml.safe_dump(bad))
+                with contextlib.redirect_stderr(io.StringIO()) as err:
+                    self.assertEqual(vm.main([tmp]), 1)
+                self.assertRegex(err.getvalue(), "^a.yaml: is not YAML in UTF-8")
+                self.assertIn("Deployment/llm-gateway: hostNetwork is not allowed\n", err.getvalue())
+
+    def test_a_part_of_the_wrong_type_is_a_problem_not_a_traceback(self):
+        for path in (["spec"], ["spec", "template"], ["spec", "template", "spec"], ["spec", "template", "spec", "containers"],
+                     ["spec", "template", "spec", "initContainers"], ["spec", "template", "spec", "ephemeralContainers"],
+                     ["spec", "template", "spec", "containers", 0], ["spec", "template", "spec", "securityContext"],
+                     *(["spec", "template", "spec", "containers", 0, *rest] for rest in (
+                         ["image"], ["securityContext"], ["securityContext", "capabilities"], ["securityContext", "capabilities", "drop"],
+                         ["resources"], ["resources", "limits"]))):
+            for value in ("ALL", 7, ["x"], {"a": "b"}):
+                doc = copy.deepcopy(GOOD)
+                parent = doc
+                for key in path[:-1]:
+                    parent = parent[key]
+                parent[path[-1]] = value
+                with self.subTest(path=path, value=value):
+                    self.assertTrue(vm.check_workload(doc))
+        self.assertEqual(vm.objects({"kind": "List", "items": GOOD}), [GOOD])
+        self.assertEqual(vm.objects({"kind": "List", "items": 7}), [7])
+
     def test_empty_directory_fails_closed(self):
         self.assertEqual(vm.main(["/nonexistent-dir"]), 1)
 
