@@ -100,6 +100,18 @@ class ScanLineTests(unittest.TestCase):
         line = "{user_password: 'changeme-please', admin_password: 'hunter2hunter2'}"  # secret-scan:allow
         self.assertEqual(cs.scan_line(line), ["hardcoded-credential"])
 
+    def test_a_setting_that_is_no_credential_does_not_hide_the_one_after_it(self):
+        """A declared type may hold a comma and spaces, so "secretName: tls, password" read as a name with its type."""
+        value = "hunter2" * 3
+        for line in (f'{{secretName: tls, password: "{value}"}}', f'connect(token_type: String, password: "{value}")',
+                     f'def connect(password_file: str, password="{value}"):', f'{{passwordFile: a, tokenType: b, apiKey: "{value}"}}'):
+            with self.subTest(line=line):
+                self.assertEqual(cs.scan_line(line), ["hardcoded-credential"])
+        for line in ('password_file: str = "/run/secrets/db_password"', '{secretName: tls, password: "${DB_PASSWORD_V2}"}',
+                     'def connect(user: str, password_file="/run/secrets/db_password"):'):
+            with self.subTest(line=line):
+                self.assertEqual(cs.scan_line(line), [])
+
     def test_a_long_line_is_scanned_in_time_that_grows_with_its_length(self):
         """An image in base64, a hex dump or a minified bundle is one line of name characters. The credential rule
         looked for a name from every character of it to its end: these two lines took 13 seconds each, 1 MB hours."""

@@ -100,8 +100,13 @@ def scan_line(line: str) -> list[str]:
         return []
     hits = []
     for name, pattern in RULES:
-        # Every match: a placeholder early in the line says nothing about a credential after it.
-        if any(name != "hardcoded-credential" or not harmless(m) for m in pattern.finditer(line)):
+        # Every match: a placeholder early in the line says nothing about a credential after it. The search goes on from
+        # the end of the name, not of the match: in {secretName: tls, password: "..."} what looks like the first name's
+        # type is a setting and the name of the next.
+        match = pattern.search(line)
+        while match and name == "hardcoded-credential" and harmless(match):
+            match = pattern.search(line, match.end("name"))
+        if match:
             hits.append(name)
     return hits
 
