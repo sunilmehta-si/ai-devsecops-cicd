@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -18,6 +19,7 @@ spec.loader.exec_module(aibom)
 
 GOOD = {"id": "m", "name": "M", "version": "1", "source": "huggingface.co/org/model",
         "license": "Apache-2.0", "serialization": "safetensors", "sha256": "a" * 64}
+IN_REPO = {k: v for k, v in GOOD.items() if k != "sha256"} | {"source": "first-party"}  # with a path, it is hashed here
 
 
 class ValidationTests(unittest.TestCase):
@@ -134,7 +136,7 @@ class PathTests(unittest.TestCase):
     def test_a_path_that_is_not_a_file_of_the_repository_is_a_problem(self):
         for value in (None, "", 5, "apps", "apps/no-such-model.bin", "../outside.bin", __file__ + "/../../../..", "/etc/hosts"):
             with self.subTest(path=value):
-                problems = aibom.validate({**GOOD, "source": "first-party", "path": value})
+                problems = aibom.validate({**IN_REPO, "path": value})
                 self.assertEqual(problems, [f"m: path {value!r} is not a file in this repository"])
 
     def test_a_pickle_file_is_refused_whatever_the_entry_calls_it(self):
@@ -143,8 +145,23 @@ class PathTests(unittest.TestCase):
                                   ("last.ckpt", True), ("model.safetensors", False)):
                 pathlib.Path(tmp, name).write_bytes(b"x")
                 with self.subTest(path=name):
-                    problems = aibom.validate({**GOOD, "source": "first-party", "path": name})
+                    problems = aibom.validate({**IN_REPO, "path": name})
                     self.assertEqual(problems, [f"m: path {name!r} is a pickle format; use safetensors or gguf"] if refused else [])
+
+    def test_a_sha256_beside_a_path_must_be_that_of_the_file(self):
+        """The file was hashed and the pin beside it ignored, so weights swapped after they were pinned went into the bill of
+        materials under their new digest."""
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(aibom, "ROOT", pathlib.Path(tmp).resolve()):
+            pathlib.Path(tmp, "m.gguf").write_bytes(b"weights-v1")
+            digest = hashlib.sha256(b"weights-v1").hexdigest()
+            entry = {**IN_REPO, "path": "m.gguf"}
+            for pin in ({}, {"sha256": digest}, {"sha256": None}):
+                with self.subTest(pin=pin):
+                    self.assertEqual(aibom.validate({**entry, **pin}), [])
+            pathlib.Path(tmp, "m.gguf").write_bytes(b"weights-v2")
+            self.assertEqual(aibom.validate({**entry, "sha256": digest}), ["m: sha256 is not that of the file 'm.gguf'"])
+            self.assertEqual(aibom.validate({**entry, "sha256": digest, "path": "gone.gguf"}),
+                             ["m: path 'gone.gguf' is not a file in this repository"])
 
     def test_the_command_reports_it_and_writes_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:

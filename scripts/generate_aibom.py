@@ -67,6 +67,8 @@ def validate(entry: dict) -> list[str]:
             problems.append(f"{ident}: path {entry['path']!r} is not a file in this repository")
         elif pathlib.PurePath(entry["path"]).suffix.lower().removeprefix(".") in UNSAFE_SERIALIZATION:
             problems.append(f"{ident}: path {entry['path']!r} is a pickle format; use safetensors or gguf")
+        elif entry.get("sha256") and entry["sha256"] != sha256_of(ROOT / entry["path"]):
+            problems.append(f"{ident}: sha256 is not that of the file {entry['path']!r}")
     elif not SHA256.fullmatch(str(entry.get("sha256", ""))):
         problems.append(f"{ident}: external models must pin a 64-character sha256")
     return problems
