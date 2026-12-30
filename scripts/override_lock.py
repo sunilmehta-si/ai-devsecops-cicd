@@ -3,6 +3,8 @@
 pip-compile resolves what a tool's own pins allow; when a tool pins a dependency to a version with a security
 advisory and no release of the tool allows the fix, the fix goes in an overrides file and this script writes it into
 the lock. The lock is then installed with --no-deps, so pip keeps the overridden versions.
+An override older than what the lock already has is refused: the tool allows a newer version by then, and the override
+would bring the advisory back.
 
     python3 scripts/override_lock.py .github/requirements/semgrep.overrides .github/requirements/semgrep.txt
 """
@@ -13,6 +15,19 @@ import urllib.request
 from pathlib import Path
 
 PIN = re.compile(r"^([A-Za-z0-9._-]+)==(\S+)\s*$")
+RELEASE = re.compile(r"(?:([0-9]+)!)?([0-9]+(?:\.[0-9]+)*)")  # a version's epoch, which is rare, and its numbers
+
+
+def release(version: str) -> tuple[int, list[int]]:
+    """The part of a version that puts releases in order: 1.30 and 1.30.0 are equal, 1.9 comes before 1.30. What follows
+    the numbers (rc1, .post1) is not compared."""
+    m = RELEASE.match(version)
+    if not m:
+        raise SystemExit(f"{version!r} is not a version")
+    numbers = [int(n) for n in m.group(2).split(".")]
+    while numbers and not numbers[-1]:
+        numbers.pop()
+    return int(m.group(1) or 0), numbers
 
 
 def overrides(text: str) -> dict[str, str]:
@@ -24,7 +39,10 @@ def overrides(text: str) -> dict[str, str]:
         m = PIN.match(line)
         if not m:  # skipped, it would leave the version with the advisory in the lock
             raise SystemExit(f"overrides line {number}: {line!r} is not a name==version pin")
-        out[m.group(1).lower()] = m.group(2)
+        name = m.group(1).lower()
+        if name in out:
+            raise SystemExit(f"overrides line {number}: {name} is pinned already")
+        out[name] = m.group(2)
     return out
 
 
@@ -54,6 +72,9 @@ def apply(lock: str, wanted: dict[str, str], get_hashes=hashes, source: str = "o
     for i, b in enumerate(blocks):
         name = b.split("==", 1)[0].lower()
         if name in wanted:
+            locked = re.match(r"[^\s;\\]+", b.split("==", 1)[1]).group()
+            if release(locked) > release(wanted[name]):  # the tool allows a newer one by now, which has the fix too
+                raise SystemExit(f"{name}: the lock already has {locked}, newer than {wanted[name]}; drop the line from {source}")
             blocks[i] = block(name, wanted[name], get_hashes(name, wanted[name]), source, b)
             done.add(name)
     missing = set(wanted) - done

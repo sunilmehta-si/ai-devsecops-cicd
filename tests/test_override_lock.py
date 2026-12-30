@@ -35,6 +35,24 @@ class OverrideLockTests(unittest.TestCase):
                 self.assertIn(f"\nzipp==3.2.0{marker} \\\n    --hash=sha256:1111\n    # via semgrep\n", out)
                 self.assertEqual(override_lock.apply(out, {"zipp": "3.2.0"}, get_hashes=lambda n, v: ["1111"], source="o.txt"), out)
 
+    def test_an_override_older_than_the_lock_is_an_error(self):
+        """Once the tool allows a newer version, the line left in the overrides put the older one back, with its advisories."""
+        def run(locked: str, wanted: str) -> str:
+            return override_lock.apply(f"mcp=={locked} \\\n    --hash=sha256:aaaa\n", {"mcp": wanted}, lambda n, v: ["1111"], "o.txt")
+
+        for locked, wanted in (("1.32.0", "1.30.0"), ("1.30.1", "1.30"), ("1.30.0", "1.9.9"), ("2026.10", "2026.9.1"), ("1!0.1", "3.0")):
+            with self.subTest(locked=locked, wanted=wanted):
+                with self.assertRaisesRegex(SystemExit, f"^mcp: the lock already has {locked}, newer than {wanted}; drop the line from o.txt$"):
+                    run(locked, wanted)
+        for locked, wanted in (("1.29.0", "1.30.0"), ("1.9.9", "1.30.0"), ("1.30.0", "1.30.0"), ("1.30.0", "1.30"), ("8.5.2", "13.0")):
+            with self.subTest(locked=locked, wanted=wanted):
+                self.assertIn(f"mcp=={wanted} ", run(locked, wanted))
+
+    def test_a_package_named_twice_is_an_error(self):
+        """The last line won, so an older pin below a newer one was the one written."""
+        with self.assertRaisesRegex(SystemExit, "line 3: mcp is pinned already"):
+            override_lock.overrides("mcp==1.31.0\nwcmatch==11.2\nMCP==1.30.0\n")
+
     def test_an_override_the_lock_does_not_hold_is_an_error(self):
         with self.assertRaises(SystemExit):
             override_lock.apply(LOCK, {"jinja2": "3.1.6"}, get_hashes=lambda n, v: ["1111"])
