@@ -72,16 +72,24 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if args.cmd == "create":
         try:
-            manifest_path.write_text(json.dumps(create(args.directory), indent=2, sort_keys=True))
+            manifest = json.dumps(create(args.directory), indent=2, sort_keys=True)
         except ValueError as exc:
             print(exc, file=sys.stderr)
+            return 1
+        except OSError as exc:
+            print(f"cannot read {exc.filename}: {exc.strerror}", file=sys.stderr)
+            return 1
+        try:
+            manifest_path.write_text(manifest)
+        except OSError as exc:
+            print(f"cannot write {manifest_path}: {exc.strerror}", file=sys.stderr)
             return 1
         print(f"wrote {manifest_path}")
         return 0
     try:
         problems = verify(args.directory, json.loads(manifest_path.read_text()))
-    except OSError as exc:
-        print(f"cannot read {manifest_path}: {exc.strerror}", file=sys.stderr)
+    except OSError as exc:  # the manifest, or a file of the model
+        print(f"cannot read {exc.filename}: {exc.strerror}", file=sys.stderr)
         return 1
     except json.JSONDecodeError as exc:
         print(f"{manifest_path} is not JSON: {exc}", file=sys.stderr)
