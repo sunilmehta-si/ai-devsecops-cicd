@@ -100,6 +100,8 @@ class InventoryTests(unittest.TestCase):
             with self.subTest(field=field, value=value):
                 problems = aibom.validate(yaml.safe_load("\n".join(f"{k}: {v}" for k, v in entry.items())))
                 self.assertTrue(any(p.endswith(f": {field} must be text, YAML read it as {read}") for p in problems), problems)
+        for version in (["1.0"], {"major": 1}):  # written into the bill of materials as "['1.0']"
+            self.assertEqual(aibom.validate({**GOOD, "version": version}), [f"m: version must be text, YAML read it as {version!r}"])
         for purpose in ("", None, "Summaries"):
             self.assertEqual(aibom.validate({**GOOD, "purpose": purpose}), [])
         for name in ("pickle ", " .PKL"):

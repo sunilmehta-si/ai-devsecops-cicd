@@ -57,6 +57,8 @@ def validate(entry: dict) -> list[str]:
     # a version that is not the model's.
     if isinstance(entry.get("version"), (int, float)):
         problems.append(f"{ident}: version must be in quotes, YAML read it as {entry['version']!r}")
+    elif isinstance(entry.get("version"), (list, dict)):  # a date is left: its text is what was written
+        problems.append(f"{ident}: version must be text, YAML read it as {entry['version']!r}")
     source = str(entry.get("source", ""))
     if source and source != FIRST_PARTY and not source.startswith(TRUSTED_HOSTS):
         problems.append(f"{ident}: source {source!r} is not in the trusted list")
