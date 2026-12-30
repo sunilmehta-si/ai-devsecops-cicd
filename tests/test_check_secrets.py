@@ -42,6 +42,23 @@ class ScanLineTests(unittest.TestCase):
                     self.assertIn("google-api-key", cs.scan_line(line))
         self.assertNotIn("google-api-key", cs.scan_line("AIza" + "SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9"))  # longer: not a key
 
+    def test_detects_a_token_right_after_an_escape_or_beside_an_underscore(self):
+        """A notebook or a JSON log writes a line break as \\n, whose n is a word character, and so are _ and the letters of
+        Chinese and Japanese, so \\b found no start. The gateway redacts a key in each of these places."""
+        tokens = (("aws-access-key-id", FAKE_AWS), ("github-token", FAKE_GH), ("anthropic-api-key", FAKE_ANTHROPIC),
+                  ("slack-token", "xoxb-" + "1234567890-" + "AbCdEfGhIjKl"), ("google-api-key", "AIza" + "SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q"),
+                  ("github-fine-grained-token", "github_pat_" + "11ABCDEFG0" * 6), ("huggingface-token", "hf_" + "AbCdEfGhIj" * 4),
+                  ("stripe-live-key", "sk_" + "live_" + "4eC39HqLyjWDarjtT1zdp7dc"), ("jwt", "eyJ" + "hbGciOiJIUzI1" + ".eyJ" + "zdWIiOiIxMjM0" + ".c2lnbmF0dXJl"))
+        for rule, token in tokens:
+            for before, after in (("\\n", '"'), ("\\t", "\\n"), ("\\u003d", '"'), ("?k%3D", "&"), ("_", "."), ("\u5bc6\u94a5", "\u3002")):
+                with self.subTest(rule=rule, before=ascii(before)):
+                    self.assertIn(rule, cs.scan_line(f'"text{before}{token}{after}'))
+        self.assertEqual(cs.scan_line(f"Use _{FAKE_GH}_ here"), ["github-token"])  # Markdown's emphasis
+        # A letter or a digit before it makes it part of a longer word, as does one after a token of fixed length.
+        for line in ("x" + FAKE_AWS, "task-" + "management-and-scheduling-overview-page", FAKE_AWS + "7", "7" + FAKE_GH):
+            with self.subTest(line=line[:8]):
+                self.assertEqual(cs.scan_line(line), [])
+
     def test_detects_a_slack_app_level_token(self):
         self.assertEqual(cs.scan_line("app = " + "xapp-" + "1-A0123456789-" + "9876543210987-" + "ab12cd34" * 8), ["slack-token"])
         self.assertEqual(cs.scan_line("pip install xapp-framework-python"), [])
