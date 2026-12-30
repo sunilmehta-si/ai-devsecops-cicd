@@ -115,6 +115,22 @@
   `serialization: [pickle]` passed.
 - The offline manifest check reads ReplicationControllers, and a malformed file or field is a problem, not a
   traceback.
+- Gateway: a whole instruction can hide in a run of variation selectors, which nobody sees and a model reads. One is
+  kept after a character, for emoji, Chinese and Japanese; the rest are removed, and so are soft hyphens, U+206A to
+  U+206F and U+FFF9 to U+FFFB. A message of only zero-width joiners is empty, and refused.
+- Secret scanner: a credential after a harmless name on the same line (`{secretName: tls, password: "..."}`), and a
+  token right after a written `\n` or `\u003d`, after `%3D` or `_`, or after Chinese or Japanese text, were missed. A
+  user's `log.showRoot=false` hid the first commit from it, and `diff.relative=true` the files outside the current
+  directory.
+- Lock overrides: an override older than what the lock already has is refused, with the line to drop; it put the older
+  version back. So is a package pinned twice, and `typing_extensions` is found under the lock's `typing-extensions`.
+- AI-BOM: a `sha256` beside a `path` is checked against the file. It was ignored, and changed weights went into the
+  bill under their new digest. A version that is a list is refused.
+- Offline manifest check: a pod's `runAsNonRoot: "false"`, in quotes, passed as true. An impossible date or a `kind`
+  that is a list is a problem with the file's name, not a traceback.
+- YAML lint: `persist-credentials: "false"` in quotes is accepted, as the action reads it. A file that is not UTF-8,
+  or that has a date there is not, is named.
+- Model manifest: `verify` names the weights file it could not read, not `MANIFEST.json`; `create` gave a traceback.
 
 ### Added
 - The AI security corpus has 27 cases, up from 24.
