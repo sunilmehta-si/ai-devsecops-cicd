@@ -44,7 +44,7 @@ jobs:
         run: |
           pip install --no-deps --require-hashes -r .github/requirements/semgrep.txt
           semgrep scan --config p/python --config p/owasp-top-ten --error --sarif --output semgrep.sarif apps scripts
-      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         if: always()
         with:
           sarif_file: semgrep.sarif
@@ -73,7 +73,7 @@ jobs:
           output: trivy-config.sarif
           # Without this, SARIF output includes every severity and the gate fails on LOW/MEDIUM.
           limit-severities-for-sarif: true
-      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         if: always()
         with:
           sarif_file: trivy-config.sarif
