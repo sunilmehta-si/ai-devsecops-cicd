@@ -70,7 +70,8 @@ def validate_chat_request(payload: Any) -> list[dict[str, str]]:
             raise ValidationError("message too long")
         visible = EXTRA_SELECTORS.sub("", INVISIBLE_CHARS.sub("", CONTROL_CHARS.sub("", content)))
         # Checked after stripping: a message of only hidden characters would otherwise reach the model empty.
-        if not visible.strip():
+        # The joiners that are kept join nothing in a message without a letter.
+        if not visible.replace("\u200c", "").replace("\u200d", "").strip():
             raise ValidationError("content must be a non-empty string")
         clean.append({"role": role, "content": visible})
     return clean
