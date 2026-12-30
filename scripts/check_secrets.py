@@ -132,10 +132,16 @@ def forbidden_name(path: str) -> bool:
     return any(fnmatch.fnmatchcase(base, pat) for pat in FORBIDDEN_FILES)
 
 
+# Set for every call, over the user's own settings. quotePath: git otherwise prints a name outside ASCII as
+# "cl\303\251.pem", quotes included, which is no file. Set by the user, the others leave out what is not below the
+# current directory, and all of the first commit.
+SETTINGS = ("core.quotePath=false", "diff.relative=false", "log.showRoot=true")
+
+
 def git(*args: str) -> str:
-    # quotePath off: git otherwise prints a name outside ASCII as "cl\303\251.pem", quotes included, which is no file.
+    options = [part for setting in SETTINGS for part in ("-c", setting)]
     # Decoded here, not by subprocess, whose text mode turns a carriage return inside a line into a line end.
-    out = subprocess.run(["git", "-c", "core.quotePath=false", *args], check=True, capture_output=True).stdout
+    out = subprocess.run(["git", *options, *args], check=True, capture_output=True).stdout
     return out.decode("utf-8", "replace")
 
 

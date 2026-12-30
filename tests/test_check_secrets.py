@@ -336,6 +336,25 @@ class RepositoryTests(unittest.TestCase):
                 self.assertEqual(found["staged"], [("aws-access-key-id", name)])
                 self.assertIn(("aws-access-key-id", name), found["history"])
 
+    def test_the_users_settings_do_not_hide_the_first_commit_or_a_directory(self):
+        """git show can be set to show nothing of the first commit, and a diff to stop at the current directory: with either
+        the scan passed."""
+        config = pathlib.Path(".git/config")
+        plain = config.read_text()
+        pathlib.Path("docs").mkdir()
+        pathlib.Path("docs", "a.txt").write_text("a\n")
+        found = self.scan({"a.txt": f"k = {FAKE_AWS}\n".encode(), "b.pem": b"b\n"})["history"]
+        self.assertEqual(found, [("forbidden-file", "b.pem"), ("aws-access-key-id", "a.txt")])
+        pathlib.Path("a.txt").write_text(f"k = {FAKE_AWS}\nt = {FAKE_GH}\n")
+        self.git("add", "a.txt")
+        os.chdir("docs")
+        config = pathlib.Path("..", config)
+        for setting in ("[log]\n\tshowRoot = false\n", "[diff]\n\trelative = true\n"):
+            with self.subTest(setting=setting):
+                config.write_text(plain + setting)
+                self.assertEqual([(f.rule, f.where.split(":", 1)[1]) for f in cs.run_history()], found)
+                self.assertEqual([(f.rule, f.where) for f in cs.run_staged()], [("github-token", "a.txt")])
+
     def test_a_file_git_takes_for_binary_is_scanned(self):
         found = self.scan({".gitattributes": b"*.lock -diff\n", "a.lock": f"k = {FAKE_AWS}\n".encode(),
                            "utf16.txt": f"k = {FAKE_AWS}\r\n".encode("utf-16")})  # what PowerShell's > writes
