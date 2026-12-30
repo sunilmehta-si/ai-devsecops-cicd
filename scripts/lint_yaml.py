@@ -50,9 +50,10 @@ def workflow_problems(doc) -> list[str]:
                 problems.append(f"job {name}: step {number} must be a map")
                 continue
             # By default checkout leaves the token on disk. In lower case: GitHub runs Actions/Checkout as the same action.
+            # An input reaches the action as text, so "false" in quotes is the same to it.
             inputs = step.get("with")
             if str(step.get("uses", "")).lower().startswith("actions/checkout@") \
-                    and (not isinstance(inputs, dict) or inputs.get("persist-credentials") is not False):
+                    and (not isinstance(inputs, dict) or str(inputs.get("persist-credentials")).lower() != "false"):
                 problems.append(f"job {name}: checkout must set persist-credentials: false")
     return problems
 

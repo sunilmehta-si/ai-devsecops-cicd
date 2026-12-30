@@ -58,6 +58,14 @@ class WorkflowTests(unittest.TestCase):
             with self.subTest(workflow=bad[-60:]):
                 self.assertEqual(self.check(bad), problem)
 
+    def test_a_checkout_may_say_false_in_quotes(self):
+        """An action gets each input as text, so checkout reads "false" and false alike, in any case, and drops the token."""
+        good = WORKFLOW.replace("{permissions}", "permissions: {}")
+        for value, kept in (('"false"', False), ("'False'", False), ('"true"', True), ('"no"', True), ('""', True), ("", True), ("0", True)):
+            with self.subTest(value=value):
+                self.assertEqual(self.check(good.replace("credentials: false", f"credentials: {value}")),
+                                 [".github/workflows/x.yml: job a: checkout must set persist-credentials: false"] if kept else [])
+
     def test_the_checkout_action_is_known_in_any_case(self):
         """GitHub does not tell Actions/Checkout from actions/checkout, so neither may the rule."""
         good = WORKFLOW.replace("{permissions}", "permissions: {}")
