@@ -57,6 +57,8 @@ def validate(entry: dict) -> list[str]:
     # a version that is not the model's.
     if isinstance(entry.get("version"), (int, float)):
         problems.append(f"{ident}: version must be in quotes, YAML read it as {entry['version']!r}")
+    elif isinstance(entry.get("version"), (list, dict)):  # a date is left: its text is what was written
+        problems.append(f"{ident}: version must be text, YAML read it as {entry['version']!r}")
     source = str(entry.get("source", ""))
     if source and source != FIRST_PARTY and not source.startswith(TRUSTED_HOSTS):
         problems.append(f"{ident}: source {source!r} is not in the trusted list")
@@ -67,6 +69,8 @@ def validate(entry: dict) -> list[str]:
             problems.append(f"{ident}: path {entry['path']!r} is not a file in this repository")
         elif pathlib.PurePath(entry["path"]).suffix.lower().removeprefix(".") in UNSAFE_SERIALIZATION:
             problems.append(f"{ident}: path {entry['path']!r} is a pickle format; use safetensors or gguf")
+        elif entry.get("sha256") and entry["sha256"] != sha256_of(ROOT / entry["path"]):
+            problems.append(f"{ident}: sha256 is not that of the file {entry['path']!r}")
     elif not SHA256.fullmatch(str(entry.get("sha256", ""))):
         problems.append(f"{ident}: external models must pin a 64-character sha256")
     return problems

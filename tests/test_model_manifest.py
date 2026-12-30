@@ -5,6 +5,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 path = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "model_manifest.py"
 spec = importlib.util.spec_from_file_location("model_manifest", path)
@@ -91,6 +92,25 @@ class ManifestTests(unittest.TestCase):
                 status, err = self.run_cli("verify", str(self.root))
                 self.assertEqual(status, 1)
                 self.assertIn(f"{manifest} {problem}", err)
+
+    def test_a_file_that_cannot_be_read_is_the_one_named(self):
+        """verify said it could not read the manifest, whichever file it was, and create ended in a traceback."""
+        self.assertEqual(self.run_cli("create", str(self.root))[0], 0)
+        weights = self.root / "model.safetensors"
+        read = pathlib.Path.open
+
+        def refuse(path, *args, **kwargs):  # chmod 0 would not stop a test that runs as root
+            if path == weights:
+                raise PermissionError(13, "Permission denied", str(path))
+            return read(path, *args, **kwargs)
+
+        with mock.patch.object(pathlib.Path, "open", refuse):
+            for command in ("create", "verify"):
+                with self.subTest(command=command):
+                    self.assertEqual(self.run_cli(command, str(self.root)), (1, f"cannot read {weights}: Permission denied\n"))
+        self.assertEqual(self.run_cli("verify", str(self.root)), (0, ""))
+        with mock.patch.object(pathlib.Path, "write_text", side_effect=OSError(30, "Read-only file system", str(self.root / "MANIFEST.json"))):
+            self.assertEqual(self.run_cli("create", str(self.root)), (1, f"cannot write {self.root / 'MANIFEST.json'}: Read-only file system\n"))
 
     def test_a_manifest_of_no_files_vouches_for_nothing(self):
         """A download that failed leaves an empty directory; it was given a manifest, and that manifest verified."""

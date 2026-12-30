@@ -57,7 +57,7 @@ def all_containers(spec: dict) -> list[dict]:
 def hardening_problems(spec: dict, name: str) -> list[str]:
     """policies/kyverno/pod-hardening.yaml"""
     problems = [] if as_list(spec.get("containers")) else [f"{name}: a pod needs at least one container"]
-    if not as_map(spec.get("securityContext")).get("runAsNonRoot"):
+    if as_map(spec.get("securityContext")).get("runAsNonRoot") is not True:
         problems.append(f"{name}: pod securityContext.runAsNonRoot must be true")
     for key in ("hostNetwork", "hostPID", "hostIPC"):
         if spec.get(key):
@@ -130,9 +130,15 @@ def main(argv: list[str]) -> int:
     docs, unread = [], []
     for f in files:
         try:
-            docs += [o for d in yaml.safe_load_all(f.read_text(encoding="utf-8")) for o in objects(d)]
-        except (yaml.YAMLError, UnicodeDecodeError) as exc:
+            found = [o for d in yaml.safe_load_all(f.read_text(encoding="utf-8")) for o in objects(d)]
+        except (yaml.YAMLError, ValueError) as exc:  # a ValueError for a byte that is not UTF-8 and for a date there is not
             unread.append(f"{f.name}: is not YAML in UTF-8: {exc}")
+            continue
+        for o in found:
+            if isinstance(o, dict) and isinstance(o.get("kind"), (dict, list)):
+                unread.append(f"{f.name}: kind must be text, not {o['kind']!r}")
+            else:
+                docs.append(o)
     workloads = [d for d in docs if pod_spec(d) is not None]
     if not workloads and not unread:
         print(f"no workloads found under {base}", file=sys.stderr)

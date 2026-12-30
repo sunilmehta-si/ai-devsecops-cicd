@@ -42,6 +42,23 @@ class ScanLineTests(unittest.TestCase):
                     self.assertIn("google-api-key", cs.scan_line(line))
         self.assertNotIn("google-api-key", cs.scan_line("AIza" + "SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9"))  # longer: not a key
 
+    def test_detects_a_token_right_after_an_escape_or_beside_an_underscore(self):
+        """A notebook or a JSON log writes a line break as \\n, whose n is a word character, and so are _ and the letters of
+        Chinese and Japanese, so \\b found no start. The gateway redacts a key in each of these places."""
+        tokens = (("aws-access-key-id", FAKE_AWS), ("github-token", FAKE_GH), ("anthropic-api-key", FAKE_ANTHROPIC),
+                  ("slack-token", "xoxb-" + "1234567890-" + "AbCdEfGhIjKl"), ("google-api-key", "AIza" + "SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q"),
+                  ("github-fine-grained-token", "github_pat_" + "11ABCDEFG0" * 6), ("huggingface-token", "hf_" + "AbCdEfGhIj" * 4),
+                  ("stripe-live-key", "sk_" + "live_" + "4eC39HqLyjWDarjtT1zdp7dc"), ("jwt", "eyJ" + "hbGciOiJIUzI1" + ".eyJ" + "zdWIiOiIxMjM0" + ".c2lnbmF0dXJl"))
+        for rule, token in tokens:
+            for before, after in (("\\n", '"'), ("\\t", "\\n"), ("\\u003d", '"'), ("?k%3D", "&"), ("_", "."), ("\u5bc6\u94a5", "\u3002")):
+                with self.subTest(rule=rule, before=ascii(before)):
+                    self.assertIn(rule, cs.scan_line(f'"text{before}{token}{after}'))
+        self.assertEqual(cs.scan_line(f"Use _{FAKE_GH}_ here"), ["github-token"])  # Markdown's emphasis
+        # A letter or a digit before it makes it part of a longer word, as does one after a token of fixed length.
+        for line in ("x" + FAKE_AWS, "task-" + "management-and-scheduling-overview-page", FAKE_AWS + "7", "7" + FAKE_GH):
+            with self.subTest(line=line[:8]):
+                self.assertEqual(cs.scan_line(line), [])
+
     def test_detects_a_slack_app_level_token(self):
         self.assertEqual(cs.scan_line("app = " + "xapp-" + "1-A0123456789-" + "9876543210987-" + "ab12cd34" * 8), ["slack-token"])
         self.assertEqual(cs.scan_line("pip install xapp-framework-python"), [])
@@ -99,6 +116,18 @@ class ScanLineTests(unittest.TestCase):
     def test_a_placeholder_does_not_hide_a_credential_later_in_the_line(self):
         line = "{user_password: 'changeme-please', admin_password: 'hunter2hunter2'}"  # secret-scan:allow
         self.assertEqual(cs.scan_line(line), ["hardcoded-credential"])
+
+    def test_a_setting_that_is_no_credential_does_not_hide_the_one_after_it(self):
+        """A declared type may hold a comma and spaces, so "secretName: tls, password" read as a name with its type."""
+        value = "hunter2" * 3
+        for line in (f'{{secretName: tls, password: "{value}"}}', f'connect(token_type: String, password: "{value}")',
+                     f'def connect(password_file: str, password="{value}"):', f'{{passwordFile: a, tokenType: b, apiKey: "{value}"}}'):
+            with self.subTest(line=line):
+                self.assertEqual(cs.scan_line(line), ["hardcoded-credential"])
+        for line in ('password_file: str = "/run/secrets/db_password"', '{secretName: tls, password: "${DB_PASSWORD_V2}"}',
+                     'def connect(user: str, password_file="/run/secrets/db_password"):'):
+            with self.subTest(line=line):
+                self.assertEqual(cs.scan_line(line), [])
 
     def test_a_long_line_is_scanned_in_time_that_grows_with_its_length(self):
         """An image in base64, a hex dump or a minified bundle is one line of name characters. The credential rule
@@ -306,6 +335,25 @@ class RepositoryTests(unittest.TestCase):
                 found = self.scan({name: f"k = {FAKE_AWS}\n".encode()})
                 self.assertEqual(found["staged"], [("aws-access-key-id", name)])
                 self.assertIn(("aws-access-key-id", name), found["history"])
+
+    def test_the_users_settings_do_not_hide_the_first_commit_or_a_directory(self):
+        """git show can be set to show nothing of the first commit, and a diff to stop at the current directory: with either
+        the scan passed."""
+        config = pathlib.Path(".git/config")
+        plain = config.read_text()
+        pathlib.Path("docs").mkdir()
+        pathlib.Path("docs", "a.txt").write_text("a\n")
+        found = self.scan({"a.txt": f"k = {FAKE_AWS}\n".encode(), "b.pem": b"b\n"})["history"]
+        self.assertEqual(found, [("forbidden-file", "b.pem"), ("aws-access-key-id", "a.txt")])
+        pathlib.Path("a.txt").write_text(f"k = {FAKE_AWS}\nt = {FAKE_GH}\n")
+        self.git("add", "a.txt")
+        os.chdir("docs")
+        config = pathlib.Path("..", config)
+        for setting in ("[log]\n\tshowRoot = false\n", "[diff]\n\trelative = true\n"):
+            with self.subTest(setting=setting):
+                config.write_text(plain + setting)
+                self.assertEqual([(f.rule, f.where.split(":", 1)[1]) for f in cs.run_history()], found)
+                self.assertEqual([(f.rule, f.where) for f in cs.run_staged()], [("github-token", "a.txt")])
 
     def test_a_file_git_takes_for_binary_is_scanned(self):
         found = self.scan({".gitattributes": b"*.lock -diff\n", "a.lock": f"k = {FAKE_AWS}\n".encode(),

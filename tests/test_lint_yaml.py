@@ -1,3 +1,5 @@
+import contextlib
+import io
 import pathlib
 import tempfile
 import unittest
@@ -56,6 +58,14 @@ class WorkflowTests(unittest.TestCase):
             with self.subTest(workflow=bad[-60:]):
                 self.assertEqual(self.check(bad), problem)
 
+    def test_a_checkout_may_say_false_in_quotes(self):
+        """An action gets each input as text, so checkout reads "false" and false alike, in any case, and drops the token."""
+        good = WORKFLOW.replace("{permissions}", "permissions: {}")
+        for value, kept in (('"false"', False), ("'False'", False), ('"true"', True), ('"no"', True), ('""', True), ("", True), ("0", True)):
+            with self.subTest(value=value):
+                self.assertEqual(self.check(good.replace("credentials: false", f"credentials: {value}")),
+                                 [".github/workflows/x.yml: job a: checkout must set persist-credentials: false"] if kept else [])
+
     def test_the_checkout_action_is_known_in_any_case(self):
         """GitHub does not tell Actions/Checkout from actions/checkout, so neither may the rule."""
         good = WORKFLOW.replace("{permissions}", "permissions: {}")
@@ -79,6 +89,19 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual(self.check("permissions: {}\njobs: " + jobs), [f".github/workflows/x.yml: {where} must be a {kind}"])
         keeps = "permissions: {}\njobs: {a: {steps: [{uses: actions/checkout@v7, with: text}]}}"
         self.assertEqual(self.check(keeps), [".github/workflows/x.yml: job a: checkout must set persist-credentials: false"])
+
+    def test_a_file_that_cannot_be_read_is_a_problem_and_the_others_are_checked(self):
+        """A byte that is not UTF-8, or a value that looks like a date or a number and is none, ended the lint in a
+        traceback that did not name the file."""
+        for text, problem in ((b"name: caf\xe9\n", "a.yml: is not UTF-8"), (b"expires: 2026-02-30\n", "a.yml: invalid YAML (ValueError)"),
+                              (b"mask: 0b_\n", "a.yml: invalid YAML (ValueError)"), (b"a: [\n", "a.yml: invalid YAML (ParserError)")):
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as tmp:
+                pathlib.Path(tmp, "a.yml").write_bytes(text)
+                pathlib.Path(tmp, "b.yaml").write_text("b:\t1\n")
+                with mock.patch.object(lint_yaml, "ROOT", pathlib.Path(tmp)), contextlib.redirect_stdout(io.StringIO()), \
+                        contextlib.redirect_stderr(io.StringIO()) as err:
+                    self.assertEqual(lint_yaml.main(), 1)
+                self.assertEqual(sorted(err.getvalue().splitlines())[:2], [problem, "b.yaml: contains tab characters"])
 
 
 if __name__ == "__main__":

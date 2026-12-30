@@ -50,22 +50,26 @@ def workflow_problems(doc) -> list[str]:
                 problems.append(f"job {name}: step {number} must be a map")
                 continue
             # By default checkout leaves the token on disk. In lower case: GitHub runs Actions/Checkout as the same action.
+            # An input reaches the action as text, so "false" in quotes is the same to it.
             inputs = step.get("with")
             if str(step.get("uses", "")).lower().startswith("actions/checkout@") \
-                    and (not isinstance(inputs, dict) or inputs.get("persist-credentials") is not False):
+                    and (not isinstance(inputs, dict) or str(inputs.get("persist-credentials")).lower() != "false"):
                 problems.append(f"job {name}: checkout must set persist-credentials: false")
     return problems
 
 
 def check(path: pathlib.Path) -> list[str]:
-    text = path.read_text()
     rel = path.relative_to(ROOT)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return [f"{rel}: is not UTF-8"]
     problems = []
     if "\t" in text:
         problems.append(f"{rel}: contains tab characters")
     try:
         docs = [d for d in yaml.safe_load_all(text) if d is not None]
-    except yaml.YAMLError as exc:
+    except (yaml.YAMLError, ValueError) as exc:  # ValueError: 2026-02-30 is read as a date, and there is none
         return problems + [f"{rel}: invalid YAML ({exc.__class__.__name__})"]
     if rel.parts[:2] == (".github", "workflows"):
         for doc in docs or [None]:  # an empty file is no workflow either
