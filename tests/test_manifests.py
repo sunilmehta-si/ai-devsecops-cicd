@@ -152,7 +152,7 @@ class ManifestTests(unittest.TestCase):
         """One such file ended the check in a traceback, and the problems of the others were not reported."""
         bad = copy.deepcopy(GOOD)
         bad["spec"]["template"]["spec"]["hostNetwork"] = True
-        for text in (b"a: [\n", b"a: caf\xe9\n"):
+        for text in (b"a: [\n", b"a: caf\xe9\n", b"expires: 2026-02-30\n"):  # YAML reads the last as a date, and there is none
             with self.subTest(text=text), tempfile.TemporaryDirectory() as tmp:
                 pathlib.Path(tmp, "a.yaml").write_bytes(text)
                 pathlib.Path(tmp, "b.yaml").write_text(yaml.safe_dump(bad))
@@ -160,6 +160,15 @@ class ManifestTests(unittest.TestCase):
                     self.assertEqual(vm.main([tmp]), 1)
                 self.assertRegex(err.getvalue(), "^a.yaml: is not YAML in UTF-8")
                 self.assertIn("Deployment/llm-gateway: hostNetwork is not allowed\n", err.getvalue())
+
+    def test_a_kind_that_is_not_text_is_a_problem(self):
+        for kind in (["Deployment"], {"a": "b"}):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:
+                pathlib.Path(tmp, "a.yaml").write_text(yaml.safe_dump(GOOD))
+                pathlib.Path(tmp, "b.yaml").write_text(yaml.safe_dump({**GOOD, "kind": kind}))
+                with contextlib.redirect_stderr(io.StringIO()) as err:
+                    self.assertEqual(vm.main([tmp]), 1)
+                self.assertEqual(err.getvalue(), f"b.yaml: kind must be text, not {kind!r}\n")
 
     def test_a_part_of_the_wrong_type_is_a_problem_not_a_traceback(self):
         for path in (["spec"], ["spec", "template"], ["spec", "template", "spec"], ["spec", "template", "spec", "containers"],
