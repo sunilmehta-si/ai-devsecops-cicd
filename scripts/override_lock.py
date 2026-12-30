@@ -18,6 +18,11 @@ PIN = re.compile(r"^([A-Za-z0-9._-]+)==(\S+)\s*$")
 RELEASE = re.compile(r"(?:([0-9]+)!)?([0-9]+(?:\.[0-9]+)*)")  # a version's epoch, which is rare, and its numbers
 
 
+def canonical(name: str) -> str:
+    """The name as pip compares it, and as pip-compile writes it: PEP 503's lower case with one hyphen for ., _ and -."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
 def release(version: str) -> tuple[int, list[int]]:
     """The part of a version that puts releases in order: 1.30 and 1.30.0 are equal, 1.9 comes before 1.30. What follows
     the numbers (rc1, .post1) is not compared."""
@@ -39,7 +44,7 @@ def overrides(text: str) -> dict[str, str]:
         m = PIN.match(line)
         if not m:  # skipped, it would leave the version with the advisory in the lock
             raise SystemExit(f"overrides line {number}: {line!r} is not a name==version pin")
-        name = m.group(1).lower()
+        name = canonical(m.group(1))
         if name in out:
             raise SystemExit(f"overrides line {number}: {name} is pinned already")
         out[name] = m.group(2)
@@ -70,7 +75,7 @@ def apply(lock: str, wanted: dict[str, str], get_hashes=hashes, source: str = "o
     head, blocks = parts[0], parts[1:]
     done = set()
     for i, b in enumerate(blocks):
-        name = b.split("==", 1)[0].lower()
+        name = canonical(b.split("==", 1)[0])
         if name in wanted:
             locked = re.match(r"[^\s;\\]+", b.split("==", 1)[1]).group()
             if release(locked) > release(wanted[name]):  # the tool allows a newer one by now, which has the fix too

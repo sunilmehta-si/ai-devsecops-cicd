@@ -35,6 +35,16 @@ class OverrideLockTests(unittest.TestCase):
                 self.assertIn(f"\nzipp==3.2.0{marker} \\\n    --hash=sha256:1111\n    # via semgrep\n", out)
                 self.assertEqual(override_lock.apply(out, {"zipp": "3.2.0"}, get_hashes=lambda n, v: ["1111"], source="o.txt"), out)
 
+    def test_a_package_is_found_under_each_spelling_of_its_name(self):
+        """pip takes typing_extensions, as PyPI shows it, and typing-extensions, as the lock has it, for one package."""
+        lock = LOCK + "ruamel-yaml-clib==0.2.15 \\\n    --hash=sha256:dddd\n    # via ruamel-yaml\n"
+        for name in ("ruamel-yaml-clib", "ruamel.yaml.clib", "ruamel_yaml_clib", "Ruamel.Yaml__clib"):
+            with self.subTest(name=name):
+                out = override_lock.apply(lock, override_lock.overrides(f"{name}==0.2.16\n"), lambda n, v: ["1111"], "o.txt")
+                self.assertIn("\nruamel-yaml-clib==0.2.16 \\\n    --hash=sha256:1111\n    # via ruamel-yaml\n", out)
+        with self.assertRaisesRegex(SystemExit, "line 2: ruamel-yaml is pinned already"):
+            override_lock.overrides("ruamel.yaml==0.19.2\nruamel_yaml==0.19.3\n")
+
     def test_an_override_older_than_the_lock_is_an_error(self):
         """Once the tool allows a newer version, the line left in the overrides put the older one back, with its advisories."""
         def run(locked: str, wanted: str) -> str:
