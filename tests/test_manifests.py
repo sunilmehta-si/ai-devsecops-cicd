@@ -64,6 +64,14 @@ class ManifestTests(unittest.TestCase):
                 with self.subTest(limit=name, value=value):
                     self.assertEqual(mutate(lambda s: s["containers"][0]["resources"]["limits"].update({name: value})), [])
 
+    def test_only_true_makes_the_pod_run_as_non_root(self):
+        """The text "false" counts as true in Python, so a pod that says it passed here and is refused by the cluster."""
+        for value in ("false", "true", 1, None, False, {"a": "b"}):
+            doc = copy.deepcopy(GOOD)
+            doc["spec"]["template"]["spec"]["securityContext"]["runAsNonRoot"] = value
+            with self.subTest(value=value):
+                self.assertEqual(vm.check_workload(doc), ["Deployment/llm-gateway: pod securityContext.runAsNonRoot must be true"])
+
     def test_a_malformed_workload_is_a_problem_not_a_traceback(self):
         def problems(change) -> list[str]:
             doc = copy.deepcopy(GOOD)

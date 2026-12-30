@@ -57,7 +57,7 @@ def all_containers(spec: dict) -> list[dict]:
 def hardening_problems(spec: dict, name: str) -> list[str]:
     """policies/kyverno/pod-hardening.yaml"""
     problems = [] if as_list(spec.get("containers")) else [f"{name}: a pod needs at least one container"]
-    if not as_map(spec.get("securityContext")).get("runAsNonRoot"):
+    if as_map(spec.get("securityContext")).get("runAsNonRoot") is not True:
         problems.append(f"{name}: pod securityContext.runAsNonRoot must be true")
     for key in ("hostNetwork", "hostPID", "hostIPC"):
         if spec.get(key):
