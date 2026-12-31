@@ -148,6 +148,20 @@ class ManifestTests(unittest.TestCase):
                 self.assertEqual(vm.main([tmp]), 1)
             self.assertIn("no workloads found", err.getvalue())
 
+    def test_the_items_of_a_list_of_one_kind_are_checked(self):
+        """What the API answers for a list of Deployments has its own kind, and its items leave out theirs. kubectl applies
+        it, and here it was no workload."""
+        bad = copy.deepcopy(GOOD)
+        bad["spec"]["template"]["spec"]["hostNetwork"] = True
+        bare = {k: v for k, v in bad.items() if k not in ("apiVersion", "kind")}
+        for item in (bad, bare):
+            with self.subTest(keys=sorted(item)):
+                found = vm.objects({"apiVersion": "apps/v1", "kind": "DeploymentList", "items": [item]})
+                self.assertEqual([p for o in found for p in vm.check_workload(o)], ["Deployment/llm-gateway: hostNetwork is not allowed"])
+        self.assertEqual(vm.objects({"apiVersion": "v1", "kind": "ServiceList", "items": [{"spec": {}}]}),
+                         [{"apiVersion": "v1", "kind": "Service", "spec": {}}])
+        self.assertEqual(vm.objects({"kind": "List", "items": [{"spec": {}}]}), [{"spec": {}}])  # List says nothing of its items
+
     def test_a_file_that_cannot_be_read_as_manifests_is_a_message(self):
         """One such file ended the check in a traceback, and the problems of the others were not reported."""
         bad = copy.deepcopy(GOOD)

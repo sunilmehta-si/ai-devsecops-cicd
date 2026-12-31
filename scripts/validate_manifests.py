@@ -118,10 +118,15 @@ def check_workload(doc: dict) -> list[str]:
 
 
 def objects(doc) -> list:
-    """The document, or the objects in it if it is a List, which kubectl applies one by one."""
-    if isinstance(doc, dict) and doc.get("kind") == "List":
-        return [o for item in as_list(doc.get("items")) for o in objects(item)]
-    return [doc]
+    """The document, or the objects in it if it is a List or a list of one kind, which kubectl applies one by one."""
+    kind = doc.get("kind") if isinstance(doc, dict) else None
+    if not isinstance(kind, str) or not kind.endswith("List"):
+        return [doc]
+    items = as_list(doc.get("items"))
+    if kind != "List":  # the items of a DeploymentList may leave out that they are Deployments, as the API's answers do
+        same = {"apiVersion": doc.get("apiVersion"), "kind": kind.removesuffix("List")}
+        items = [{**same, **i} if isinstance(i, dict) and not i.get("kind") else i for i in items]
+    return [o for item in items for o in objects(item)]
 
 
 def main(argv: list[str]) -> int:
