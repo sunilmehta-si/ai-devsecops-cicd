@@ -2,6 +2,7 @@ import contextlib
 import copy
 import importlib.util
 import io
+import json
 import pathlib
 import sys
 import tempfile
@@ -155,6 +156,19 @@ class ManifestTests(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()) as err:
                 self.assertEqual(vm.main([tmp]), 1)
             self.assertIn("no workloads found", err.getvalue())
+
+    def test_a_json_manifest_is_checked_too(self):
+        """kubectl, kustomize and Argo CD read .json beside .yaml. Indented with tabs it is JSON, but not YAML."""
+        bad = copy.deepcopy(GOOD)
+        bad["spec"]["template"]["spec"]["hostNetwork"] = True
+        for text, problem in ((json.dumps(bad, indent="\t"), "Deployment/llm-gateway: hostNetwork is not allowed\n"),
+                              ('{"kind": ', "b.json: is not JSON in UTF-8: ")):
+            with self.subTest(text=text[:9]), tempfile.TemporaryDirectory() as tmp:
+                pathlib.Path(tmp, "a.yaml").write_text(yaml.safe_dump(GOOD))
+                pathlib.Path(tmp, "b.json").write_text(text)
+                with contextlib.redirect_stderr(io.StringIO()) as err:
+                    self.assertEqual(vm.main([tmp]), 1)
+                self.assertTrue(err.getvalue().startswith(problem), err.getvalue())
 
     def test_the_items_of_a_list_of_one_kind_are_checked(self):
         """What the API answers for a list of Deployments has its own kind, and its items leave out theirs. kubectl applies

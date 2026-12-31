@@ -5,6 +5,7 @@ This is a fast shift-left mirror for pull requests; Kyverno remains the enforcem
 """
 from __future__ import annotations
 
+import json
 import pathlib
 import re
 import sys
@@ -132,13 +133,14 @@ def objects(doc) -> list:
 
 def main(argv: list[str]) -> int:
     base = pathlib.Path(argv[0]) if argv else ROOT / "deploy" / "base"
-    files = sorted(f for f in base.glob("*") if f.suffix in {".yaml", ".yml"})
+    files = sorted(f for f in base.glob("*") if f.suffix in {".yaml", ".yml", ".json"})
     docs, unread = [], []
     for f in files:
         try:
-            found = [o for d in yaml.safe_load_all(f.read_text(encoding="utf-8")) for o in objects(d)]
+            text = f.read_text(encoding="utf-8")
+            found = [o for d in ([json.loads(text)] if f.suffix == ".json" else yaml.safe_load_all(text)) for o in objects(d)]
         except (yaml.YAMLError, ValueError) as exc:  # a ValueError for a byte that is not UTF-8 and for a date there is not
-            unread.append(f"{f.name}: is not YAML in UTF-8: {exc}")
+            unread.append(f"{f.name}: is not {'JSON' if f.suffix == '.json' else 'YAML'} in UTF-8: {exc}")
             continue
         for o in found:
             if isinstance(o, dict) and isinstance(o.get("kind"), (dict, list)):
