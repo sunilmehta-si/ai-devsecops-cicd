@@ -95,7 +95,8 @@ def registry_problems(spec: dict, name: str) -> list[str]:
         cname, res = f"{name}/{c['name']}", as_map(c.get("resources"))
         # Kubernetes sets a missing request to the limit before admission, so a limit alone is a request too.
         requests = {**as_map(res.get("limits")), **as_map(res.get("requests"))}
-        if not requests.get("cpu") or not requests.get("memory"):
+        # A request of zero stays zero beside a limit, and nothing is reserved for the container.
+        if not all(MORE_THAN_ZERO.match(str(requests.get(key, ""))) for key in ("cpu", "memory")):
             problems.append(f"{cname}: cpu and memory requests are required")
         limits = as_map(res.get("limits"))  # Kubernetes takes a limit of zero, and starts the container without one
         if not all(MORE_THAN_ZERO.match(str(limits.get(key, ""))) for key in ("cpu", "memory")):

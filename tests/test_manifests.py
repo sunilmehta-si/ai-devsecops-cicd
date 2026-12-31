@@ -64,6 +64,14 @@ class ManifestTests(unittest.TestCase):
                 with self.subTest(limit=name, value=value):
                     self.assertEqual(mutate(lambda s: s["containers"][0]["resources"]["limits"].update({name: value})), [])
 
+    def test_a_request_of_zero_is_no_request(self):
+        """A request that is given is not set to the limit, so with a zero the scheduler reserves nothing for the pod."""
+        for name in ("cpu", "memory"):
+            for value, refused in (("0", True), (0, True), ("0m", True), ("1m", False), (1, False)):
+                with self.subTest(request=name, value=value):
+                    self.assertEqual(mutate(lambda s: s["containers"][0]["resources"]["requests"].update({name: value})),
+                                     ["Deployment/llm-gateway/gateway: cpu and memory requests are required"] if refused else [])
+
     def test_only_true_makes_the_pod_run_as_non_root(self):
         """The text "false" counts as true in Python, so a pod that says it passed here and is refused by the cluster."""
         for value in ("false", "true", 1, None, False, {"a": "b"}):
