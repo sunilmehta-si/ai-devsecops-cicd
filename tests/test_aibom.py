@@ -183,6 +183,17 @@ class BomTests(unittest.TestCase):
         self.assertEqual(component["type"], "machine-learning-model")
         self.assertEqual(component["hashes"][0]["content"], "a" * 64)
 
+    def test_a_license_that_is_no_spdx_id_is_written_as_a_name(self):
+        """CycloneDX takes only SPDX's own ids as a license's id, in SPDX's spelling. The names of model licenses are not
+        among them, and a document that holds one there is refused by whoever validates it."""
+        for written, expected in (("Apache-2.0", {"id": "Apache-2.0"}), ("apache-2.0", {"id": "Apache-2.0"}),
+                                  (" mit ", {"id": "MIT"}), ("CC-BY-NC-4.0", {"id": "CC-BY-NC-4.0"}),
+                                  ("llama3.1", {"name": "llama3.1"}), ("Apache 2.0", {"name": "Apache 2.0"}),
+                                  ("Apache-2.0 OR MIT", {"name": "Apache-2.0 OR MIT"})):
+            with self.subTest(license=written):
+                component = aibom.build_bom([{**GOOD, "license": written}])["components"][0]
+                self.assertEqual(component["licenses"], [{"license": expected}])
+
     def test_first_party_model_is_hashed_from_repo(self):
         entry = {**GOOD, "source": "first-party", "path": "apps/llm_gateway/guard.py"}
         entry.pop("sha256")
