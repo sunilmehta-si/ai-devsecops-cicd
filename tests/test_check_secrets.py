@@ -372,6 +372,19 @@ class RepositoryTests(unittest.TestCase):
         config.write_text(config.read_text() + "[log]\n\tshowSignature = true\n")
         self.assertEqual([(f.rule, f.where) for f in cs.run_history()], [("forbidden-file", f"{signed[:8]}:.env")])
 
+    def test_a_link_is_scanned_as_git_stores_it(self):
+        """git stores where a link points, not the file there. --all read that file: a key in a file outside the repository
+        was a finding, one in the target itself was not, and a link to itself ended in a traceback."""
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        pathlib.Path(outside.name, "login").write_text(f"k = {FAKE_AWS}\n")
+        for name, target in (("elsewhere", f"{outside.name}/login"), ("key", f"/srv/{FAKE_AWS}/x"), ("loop", "loop"),
+                             ("gone", "nowhere"), ("directory", outside.name)):
+            os.symlink(target, name)
+        found = self.scan({"a.txt": b"x\n"})
+        self.assertEqual(found, {"staged": [("aws-access-key-id", "key")], "all": [("aws-access-key-id", "key:1")],
+                                 "history": [("aws-access-key-id", "key")]})
+
     def test_a_file_git_takes_for_binary_is_scanned(self):
         found = self.scan({".gitattributes": b"*.lock -diff\n", "a.lock": f"k = {FAKE_AWS}\n".encode(),
                            "utf16.txt": f"k = {FAKE_AWS}\r\n".encode("utf-16")})  # what PowerShell's > writes
