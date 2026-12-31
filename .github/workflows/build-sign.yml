@@ -44,7 +44,7 @@ jobs:
             if [ "$GITHUB_REF_TYPE" = tag ]; then
               version="${GITHUB_REF_NAME#v}"
               [ "$version" = "$(python3 -c 'import apps; print(apps.__version__)')" ] \
-                || { echo "::error::tag $GITHUB_REF_NAME does not match apps.__version__"; exit 1; }
+                || { echo "::error::tag $GITHUB_REF_NAME does not match apps.__version__" >&2; exit 1; }
               echo "${IMAGE}:${version}"
             else
               echo "${IMAGE}:${GITHUB_SHA}"
