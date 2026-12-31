@@ -134,8 +134,8 @@ def forbidden_name(path: str) -> bool:
 
 # Set for every call, over the user's own settings. quotePath: git otherwise prints a name outside ASCII as
 # "cl\303\251.pem", quotes included, which is no file. Set by the user, the others leave out what is not below the
-# current directory, and all of the first commit.
-SETTINGS = ("core.quotePath=false", "diff.relative=false", "log.showRoot=true")
+# current directory, and all of the first commit, or print what git finds of a signature before the first file's name.
+SETTINGS = ("core.quotePath=false", "diff.relative=false", "log.showRoot=true", "log.showSignature=false")
 
 
 def git(*args: str) -> str:

@@ -355,6 +355,23 @@ class RepositoryTests(unittest.TestCase):
                 self.assertEqual([(f.rule, f.where.split(":", 1)[1]) for f in cs.run_history()], found)
                 self.assertEqual([(f.rule, f.where) for f in cs.run_staged()], [("github-token", "a.txt")])
 
+    def test_a_signature_git_shows_does_not_hide_a_forbidden_file(self):
+        """With log.showSignature, git show prints what it finds of a commit's signature first, and that text ran into the
+        name of the commit's first file: a signed commit of .env passed."""
+        config = pathlib.Path(".git/config")
+        self.scan({".env": b"x\n"})
+        tree = subprocess.run(["git", "rev-parse", "HEAD^{tree}"], check=True, capture_output=True, text=True).stdout.strip()
+        # Signed with nothing that verifies, so that the test needs no key: git says so where it would name the signer.
+        signature = "".join(f"\n {line}" for line in ("AAAA", "-----END " + "SSH SIGNATURE-----"))
+        commit = (f"tree {tree}\nauthor t <t@example.com> 1 +0000\ncommitter t <t@example.com> 1 +0000\n"
+                  f"gpgsig -----BEGIN SSH SIGNATURE-----{signature}\n\nsigned\n")
+        signed = subprocess.run(["git", "hash-object", "-t", "commit", "-w", "--stdin"], input=commit.encode(), check=True,
+                                capture_output=True).stdout.decode().strip()
+        self.git("reset", "-q", "--hard", signed)
+        self.git("reflog", "expire", "--expire=now", "--all")
+        config.write_text(config.read_text() + "[log]\n\tshowSignature = true\n")
+        self.assertEqual([(f.rule, f.where) for f in cs.run_history()], [("forbidden-file", f"{signed[:8]}:.env")])
+
     def test_a_file_git_takes_for_binary_is_scanned(self):
         found = self.scan({".gitattributes": b"*.lock -diff\n", "a.lock": f"k = {FAKE_AWS}\n".encode(),
                            "utf16.txt": f"k = {FAKE_AWS}\r\n".encode("utf-16")})  # what PowerShell's > writes
