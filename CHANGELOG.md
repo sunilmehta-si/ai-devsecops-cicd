@@ -131,6 +131,17 @@
 - YAML lint: `persist-credentials: "false"` in quotes is accepted, as the action reads it. A file that is not UTF-8,
   or that has a date there is not, is named.
 - Model manifest: `verify` names the weights file it could not read, not `MANIFEST.json`; `create` gave a traceback.
+- Kyverno and the offline check admitted a container whose CPU or memory request is `"0"`: Kubernetes keeps a zero
+  beside a limit, and reserves nothing for the pod. Both refuse it now.
+- The offline check reads the items of a `DeploymentList`, a `PodList` and the like, and `.json` manifests. It took the
+  first for no workload and skipped the second.
+- Secret scanner: with git's `log.showSignature` set, a signed commit of `.env` passed `--history`. `--all` reads a
+  symbolic link as git stores it: it opened the file the link points to, also one outside the repository.
+- AI-BOM: a license that is no SPDX id (`llama3.1`, `Apache 2.0`) is written as a name, and a known one in SPDX's
+  spelling. CycloneDX refuses anything else as an id.
+- `make requirements` fails when either lock cannot be compiled; the result of the first was lost.
+- A release tag that does not match the version stops the build with the reason in the log. The message went into the
+  step's output file.
 
 ### Added
 - The AI security corpus has 27 cases, up from 24.
