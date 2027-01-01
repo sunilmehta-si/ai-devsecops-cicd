@@ -134,8 +134,8 @@ def forbidden_name(path: str) -> bool:
 
 # Set for every call, over the user's own settings. quotePath: git otherwise prints a name outside ASCII as
 # "cl\303\251.pem", quotes included, which is no file. Set by the user, the others leave out what is not below the
-# current directory, and all of the first commit.
-SETTINGS = ("core.quotePath=false", "diff.relative=false", "log.showRoot=true")
+# current directory, and all of the first commit, or print what git finds of a signature before the first file's name.
+SETTINGS = ("core.quotePath=false", "diff.relative=false", "log.showRoot=true", "log.showSignature=false")
 
 
 def git(*args: str) -> str:
@@ -205,9 +205,13 @@ def run_all() -> list[Finding]:
     for path in names("-C", root, "ls-files"):  # from the top: git lists only what is below the directory it runs in
         if forbidden_name(path):
             findings.append(Finding("forbidden-file", path, path))
+        file = os.path.join(root, path)
+        if os.path.islink(file):  # git stores where it points; the file there may be in no repository, or be scanned itself
+            findings += [Finding(r, f"{path}:1", path) for r in scan_line(os.readlink(file))]
+            continue
         try:
             # One byte that is not UTF-8 (a latin-1 accent) must not hide the rest of the file, as it does not in a diff.
-            with open(os.path.join(root, path), encoding="utf-8", errors="replace") as handle:
+            with open(file, encoding="utf-8", errors="replace") as handle:
                 for number, line in enumerate(handle, 1):
                     findings += [Finding(r, f"{path}:{number}", line) for r in scan_line(line)]
         except (IsADirectoryError, FileNotFoundError):

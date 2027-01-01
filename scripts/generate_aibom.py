@@ -15,6 +15,16 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SHA256 = re.compile(r"[0-9a-f]{64}")
 # The formats scripts/model_manifest.py refuses by file suffix; compared without a leading dot and in any case.
 UNSAFE_SERIALIZATION = {"pickle", "pkl", "pt", "pth", "bin", "ckpt", "joblib"}
+# The SPDX ids that models, data and code are usually given, by their lower case, which is how Hugging Face writes them.
+# CycloneDX refuses an id that SPDX does not have or spells otherwise, so any license not listed here is written as a name.
+SPDX_IDS = {spdx.lower(): spdx for spdx in """
+    0BSD AFL-3.0 AGPL-3.0 AGPL-3.0-only AGPL-3.0-or-later Apache-2.0 Artistic-2.0 BSD-2-Clause BSD-3-Clause
+    BSD-3-Clause-Clear BSL-1.0 CC-BY-2.0 CC-BY-3.0 CC-BY-4.0 CC-BY-NC-2.0 CC-BY-NC-3.0 CC-BY-NC-4.0 CC-BY-NC-ND-4.0
+    CC-BY-NC-SA-4.0 CC-BY-ND-4.0 CC-BY-SA-3.0 CC-BY-SA-4.0 CC0-1.0 CDLA-Permissive-1.0 CDLA-Permissive-2.0
+    CDLA-Sharing-1.0 ECL-2.0 EPL-1.0 EPL-2.0 EUPL-1.1 EUPL-1.2 GPL-2.0 GPL-2.0-only GPL-2.0-or-later GPL-3.0
+    GPL-3.0-only GPL-3.0-or-later ISC LGPL-2.1 LGPL-2.1-only LGPL-2.1-or-later LGPL-3.0 LGPL-3.0-only LGPL-3.0-or-later
+    MIT MIT-0 MPL-2.0 MS-PL NCSA ODbL-1.0 ODC-By-1.0 OFL-1.1 OSL-3.0 PDDL-1.0 PostgreSQL Unlicense WTFPL Zlib
+""".split()}
 FIRST_PARTY, TRUSTED_HOSTS = "first-party", ("huggingface.co/",)
 
 
@@ -76,6 +86,11 @@ def validate(entry: dict) -> list[str]:
     return problems
 
 
+def license_of(text: str) -> dict:
+    spdx = SPDX_IDS.get(text.strip().lower())
+    return {"id": spdx} if spdx else {"name": text}
+
+
 def build_bom(entries: list[dict]) -> dict:
     components = []
     for entry in entries:
@@ -85,7 +100,7 @@ def build_bom(entries: list[dict]) -> dict:
             "bom-ref": entry["id"],
             "name": entry["name"],
             "version": str(entry["version"]),
-            "licenses": [{"license": {"id": entry["license"]}}],
+            "licenses": [{"license": license_of(entry["license"])}],
             "hashes": [{"alg": "SHA-256", "content": digest}],
             "properties": [
                 {"name": "source", "value": entry["source"]},

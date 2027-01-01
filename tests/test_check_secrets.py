@@ -355,6 +355,36 @@ class RepositoryTests(unittest.TestCase):
                 self.assertEqual([(f.rule, f.where.split(":", 1)[1]) for f in cs.run_history()], found)
                 self.assertEqual([(f.rule, f.where) for f in cs.run_staged()], [("github-token", "a.txt")])
 
+    def test_a_signature_git_shows_does_not_hide_a_forbidden_file(self):
+        """With log.showSignature, git show prints what it finds of a commit's signature first, and that text ran into the
+        name of the commit's first file: a signed commit of .env passed."""
+        config = pathlib.Path(".git/config")
+        self.scan({".env": b"x\n"})
+        tree = subprocess.run(["git", "rev-parse", "HEAD^{tree}"], check=True, capture_output=True, text=True).stdout.strip()
+        # Signed with nothing that verifies, so that the test needs no key: git says so where it would name the signer.
+        signature = "".join(f"\n {line}" for line in ("AAAA", "-----END " + "SSH SIGNATURE-----"))
+        commit = (f"tree {tree}\nauthor t <t@example.com> 1 +0000\ncommitter t <t@example.com> 1 +0000\n"
+                  f"gpgsig -----BEGIN SSH SIGNATURE-----{signature}\n\nsigned\n")
+        signed = subprocess.run(["git", "hash-object", "-t", "commit", "-w", "--stdin"], input=commit.encode(), check=True,
+                                capture_output=True).stdout.decode().strip()
+        self.git("reset", "-q", "--hard", signed)
+        self.git("reflog", "expire", "--expire=now", "--all")
+        config.write_text(config.read_text() + "[log]\n\tshowSignature = true\n")
+        self.assertEqual([(f.rule, f.where) for f in cs.run_history()], [("forbidden-file", f"{signed[:8]}:.env")])
+
+    def test_a_link_is_scanned_as_git_stores_it(self):
+        """git stores where a link points, not the file there. --all read that file: a key in a file outside the repository
+        was a finding, one in the target itself was not, and a link to itself ended in a traceback."""
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        pathlib.Path(outside.name, "login").write_text(f"k = {FAKE_AWS}\n")
+        for name, target in (("elsewhere", f"{outside.name}/login"), ("key", f"/srv/{FAKE_AWS}/x"), ("loop", "loop"),
+                             ("gone", "nowhere"), ("directory", outside.name)):
+            os.symlink(target, name)
+        found = self.scan({"a.txt": b"x\n"})
+        self.assertEqual(found, {"staged": [("aws-access-key-id", "key")], "all": [("aws-access-key-id", "key:1")],
+                                 "history": [("aws-access-key-id", "key")]})
+
     def test_a_file_git_takes_for_binary_is_scanned(self):
         found = self.scan({".gitattributes": b"*.lock -diff\n", "a.lock": f"k = {FAKE_AWS}\n".encode(),
                            "utf16.txt": f"k = {FAKE_AWS}\r\n".encode("utf-16")})  # what PowerShell's > writes

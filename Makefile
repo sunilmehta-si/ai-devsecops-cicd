@@ -22,6 +22,6 @@ verify: test secrets secrets-history lint-yaml
 requirements:
 	cd .github/requirements && for f in ci semgrep; do \
 	  python3 -m piptools compile --quiet --generate-hashes --allow-unsafe --strip-extras --no-emit-index-url \
-	    --pip-args '--uploaded-prior-to P14D' $$f.in; \
+	    --pip-args '--uploaded-prior-to P14D' $$f.in || exit 1; \
 	done
 	python3 scripts/override_lock.py .github/requirements/semgrep.overrides .github/requirements/semgrep.txt

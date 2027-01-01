@@ -42,9 +42,13 @@ spec:
       message: "Use a version tag or a digest: :latest and images without a tag are not allowed."
     # Kubernetes sets a missing request to the limit before admission; the Kyverno CLI does not, so a limit counts as
     # the request here and both give the same verdict. A limit of zero is no limit: the container starts without one.
+    # A request that is given is not set to the limit, so a request of zero is no request: nothing is reserved for the pod.
     # The API server writes any zero ("0m", "0Mi") as "0" before it asks.
     - expression: >-
         variables.workloads.all(c, has(c.resources) && has(c.resources.limits) &&
           'cpu' in c.resources.limits && 'memory' in c.resources.limits &&
-          c.resources.limits.cpu != '0' && c.resources.limits.memory != '0')
+          c.resources.limits.cpu != '0' && c.resources.limits.memory != '0' &&
+          (!has(c.resources.requests) ||
+            ((!('cpu' in c.resources.requests) || c.resources.requests.cpu != '0') &&
+             (!('memory' in c.resources.requests) || c.resources.requests.memory != '0'))))
       message: "CPU and memory requests and limits are required."

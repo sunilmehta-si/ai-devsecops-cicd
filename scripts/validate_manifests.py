@@ -5,6 +5,7 @@ This is a fast shift-left mirror for pull requests; Kyverno remains the enforcem
 """
 from __future__ import annotations
 
+import json
 import pathlib
 import re
 import sys
@@ -95,7 +96,8 @@ def registry_problems(spec: dict, name: str) -> list[str]:
         cname, res = f"{name}/{c['name']}", as_map(c.get("resources"))
         # Kubernetes sets a missing request to the limit before admission, so a limit alone is a request too.
         requests = {**as_map(res.get("limits")), **as_map(res.get("requests"))}
-        if not requests.get("cpu") or not requests.get("memory"):
+        # A request of zero stays zero beside a limit, and nothing is reserved for the container.
+        if not all(MORE_THAN_ZERO.match(str(requests.get(key, ""))) for key in ("cpu", "memory")):
             problems.append(f"{cname}: cpu and memory requests are required")
         limits = as_map(res.get("limits"))  # Kubernetes takes a limit of zero, and starts the container without one
         if not all(MORE_THAN_ZERO.match(str(limits.get(key, ""))) for key in ("cpu", "memory")):
@@ -118,21 +120,27 @@ def check_workload(doc: dict) -> list[str]:
 
 
 def objects(doc) -> list:
-    """The document, or the objects in it if it is a List, which kubectl applies one by one."""
-    if isinstance(doc, dict) and doc.get("kind") == "List":
-        return [o for item in as_list(doc.get("items")) for o in objects(item)]
-    return [doc]
+    """The document, or the objects in it if it is a List or a list of one kind, which kubectl applies one by one."""
+    kind = doc.get("kind") if isinstance(doc, dict) else None
+    if not isinstance(kind, str) or not kind.endswith("List"):
+        return [doc]
+    items = as_list(doc.get("items"))
+    if kind != "List":  # the items of a DeploymentList may leave out that they are Deployments, as the API's answers do
+        same = {"apiVersion": doc.get("apiVersion"), "kind": kind.removesuffix("List")}
+        items = [{**same, **i} if isinstance(i, dict) and not i.get("kind") else i for i in items]
+    return [o for item in items for o in objects(item)]
 
 
 def main(argv: list[str]) -> int:
     base = pathlib.Path(argv[0]) if argv else ROOT / "deploy" / "base"
-    files = sorted(f for f in base.glob("*") if f.suffix in {".yaml", ".yml"})
+    files = sorted(f for f in base.glob("*") if f.suffix in {".yaml", ".yml", ".json"})
     docs, unread = [], []
     for f in files:
         try:
-            found = [o for d in yaml.safe_load_all(f.read_text(encoding="utf-8")) for o in objects(d)]
+            text = f.read_text(encoding="utf-8")
+            found = [o for d in ([json.loads(text)] if f.suffix == ".json" else yaml.safe_load_all(text)) for o in objects(d)]
         except (yaml.YAMLError, ValueError) as exc:  # a ValueError for a byte that is not UTF-8 and for a date there is not
-            unread.append(f"{f.name}: is not YAML in UTF-8: {exc}")
+            unread.append(f"{f.name}: is not {'JSON' if f.suffix == '.json' else 'YAML'} in UTF-8: {exc}")
             continue
         for o in found:
             if isinstance(o, dict) and isinstance(o.get("kind"), (dict, list)):

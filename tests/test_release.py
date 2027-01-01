@@ -1,5 +1,8 @@
+import os
 import pathlib
 import re
+import subprocess
+import tempfile
 import unittest
 
 import yaml
@@ -33,6 +36,21 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn('echo "ref=${IMAGE}@${DIGEST}"', workflow)
         self.assertEqual(workflow.count("${{ steps.ref.outputs.ref }}"), 2)
         self.assertNotIn("${{ env.IMAGE }}:${{ github.sha }}", workflow)
+
+    def test_a_tag_that_does_not_match_the_code_says_so_in_the_log(self):
+        """All that the step prints goes into the step's output file, and so did the reason it stopped: the release
+        failed with exit code 1 and not a word."""
+        jobs = yaml.safe_load((ROOT / ".github/workflows/build-sign.yml").read_text())["jobs"]
+        script = next(s["run"] for job in jobs.values() for s in job["steps"] if s.get("id") == "tags")
+        for tag, status, said in ((f"v{apps.__version__}", 0, ""),
+                                  ("v0.0.9", 1, "::error::tag v0.0.9 does not match apps.__version__\n")):
+            with self.subTest(tag=tag), tempfile.TemporaryDirectory() as tmp:
+                env = {"PATH": os.environ["PATH"], "GITHUB_OUTPUT": f"{tmp}/output", "IMAGE": "ghcr.io/x/y",
+                       "GITHUB_REF_TYPE": "tag", "GITHUB_REF_NAME": tag, "GITHUB_SHA": "a" * 40, "PYTHONDONTWRITEBYTECODE": "1"}
+                done = subprocess.run(["bash", "-e", "-c", script], cwd=ROOT, env=env, capture_output=True, text=True)
+                self.assertEqual((done.returncode, done.stdout + done.stderr), (status, said))
+                if status == 0:
+                    self.assertEqual(pathlib.Path(tmp, "output").read_text(), f"list<<EOF\nghcr.io/x/y:{apps.__version__}\nEOF\n")
 
     def test_the_version_is_semantic(self):
         self.assertRegex(apps.__version__, r"^\d+\.\d+\.\d+$")

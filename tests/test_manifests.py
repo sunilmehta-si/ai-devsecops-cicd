@@ -2,6 +2,7 @@ import contextlib
 import copy
 import importlib.util
 import io
+import json
 import pathlib
 import sys
 import tempfile
@@ -63,6 +64,14 @@ class ManifestTests(unittest.TestCase):
             for value in ("100m", "0.5", 1, 0.5, "10Mi", "1e3"):
                 with self.subTest(limit=name, value=value):
                     self.assertEqual(mutate(lambda s: s["containers"][0]["resources"]["limits"].update({name: value})), [])
+
+    def test_a_request_of_zero_is_no_request(self):
+        """A request that is given is not set to the limit, so with a zero the scheduler reserves nothing for the pod."""
+        for name in ("cpu", "memory"):
+            for value, refused in (("0", True), (0, True), ("0m", True), ("1m", False), (1, False)):
+                with self.subTest(request=name, value=value):
+                    self.assertEqual(mutate(lambda s: s["containers"][0]["resources"]["requests"].update({name: value})),
+                                     ["Deployment/llm-gateway/gateway: cpu and memory requests are required"] if refused else [])
 
     def test_only_true_makes_the_pod_run_as_non_root(self):
         """The text "false" counts as true in Python, so a pod that says it passed here and is refused by the cluster."""
@@ -147,6 +156,33 @@ class ManifestTests(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()) as err:
                 self.assertEqual(vm.main([tmp]), 1)
             self.assertIn("no workloads found", err.getvalue())
+
+    def test_a_json_manifest_is_checked_too(self):
+        """kubectl, kustomize and Argo CD read .json beside .yaml. Indented with tabs it is JSON, but not YAML."""
+        bad = copy.deepcopy(GOOD)
+        bad["spec"]["template"]["spec"]["hostNetwork"] = True
+        for text, problem in ((json.dumps(bad, indent="\t"), "Deployment/llm-gateway: hostNetwork is not allowed\n"),
+                              ('{"kind": ', "b.json: is not JSON in UTF-8: ")):
+            with self.subTest(text=text[:9]), tempfile.TemporaryDirectory() as tmp:
+                pathlib.Path(tmp, "a.yaml").write_text(yaml.safe_dump(GOOD))
+                pathlib.Path(tmp, "b.json").write_text(text)
+                with contextlib.redirect_stderr(io.StringIO()) as err:
+                    self.assertEqual(vm.main([tmp]), 1)
+                self.assertTrue(err.getvalue().startswith(problem), err.getvalue())
+
+    def test_the_items_of_a_list_of_one_kind_are_checked(self):
+        """What the API answers for a list of Deployments has its own kind, and its items leave out theirs. kubectl applies
+        it, and here it was no workload."""
+        bad = copy.deepcopy(GOOD)
+        bad["spec"]["template"]["spec"]["hostNetwork"] = True
+        bare = {k: v for k, v in bad.items() if k not in ("apiVersion", "kind")}
+        for item in (bad, bare):
+            with self.subTest(keys=sorted(item)):
+                found = vm.objects({"apiVersion": "apps/v1", "kind": "DeploymentList", "items": [item]})
+                self.assertEqual([p for o in found for p in vm.check_workload(o)], ["Deployment/llm-gateway: hostNetwork is not allowed"])
+        self.assertEqual(vm.objects({"apiVersion": "v1", "kind": "ServiceList", "items": [{"spec": {}}]}),
+                         [{"apiVersion": "v1", "kind": "Service", "spec": {}}])
+        self.assertEqual(vm.objects({"kind": "List", "items": [{"spec": {}}]}), [{"spec": {}}])  # List says nothing of its items
 
     def test_a_file_that_cannot_be_read_as_manifests_is_a_message(self):
         """One such file ended the check in a traceback, and the problems of the others were not reported."""

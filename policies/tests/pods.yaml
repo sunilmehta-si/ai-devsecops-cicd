@@ -712,6 +712,38 @@ spec:
 apiVersion: v1
 kind: Pod
 metadata:
+  name: zero-requests
+  namespace: ai-gateway
+  annotations:
+    expect.policies.test/pod-hardening: pass
+    expect.policies.test/registry-and-resources: fail
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+  - name: gateway
+    image: ghcr.io/sunilmehta-si/ai-devsecops-cicd:0.3.0
+    securityContext:
+      privileged: false
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop:
+        - ALL
+    resources:   # Kubernetes sets only a request that is missing to the limit, so nothing is reserved for this pod
+      requests:
+        cpu: "0"
+        memory: "0"
+      limits:
+        cpu: 500m
+        memory: 128Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
   name: memory-request-from-limit
   namespace: ai-gateway
   annotations:

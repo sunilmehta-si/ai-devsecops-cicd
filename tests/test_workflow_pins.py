@@ -1,5 +1,8 @@
 """Every Python package a workflow installs comes from a hash-locked file, so CI runs the code that was reviewed."""
+import os
 import re
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -58,6 +61,18 @@ class WorkflowPinTests(unittest.TestCase):
         job = (ROOT / ".github/workflows/security.yml").read_text().split("  sast:", 1)[1].split("\n  filesystem-and-config:", 1)[0]
         self.assertIn("pip install --no-deps --require-hashes -r .github/requirements/semgrep.txt", job)
         self.assertIn("override_lock.py .github/requirements/semgrep.overrides .github/requirements/semgrep.txt", (ROOT / "Makefile").read_text())
+
+    def test_make_requirements_fails_when_either_lock_cannot_be_compiled(self):
+        """Only the last command of a shell loop decides how it ends, so a ci.txt that was not locked went unnoticed."""
+        with tempfile.TemporaryDirectory() as tmp:
+            python = Path(tmp, "python3")  # stands in for pip-compile, and does nothing for the script that follows it
+            python.write_text('#!/bin/sh\ncase "$*" in *piptools*"$FAILS") exit 1 ;; esac\n')
+            python.chmod(0o755)
+            for fails in ("ci.in", "semgrep.in", "neither"):
+                with self.subTest(fails=fails):
+                    env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "FAILS": fails}
+                    status = subprocess.run(["make", "-C", str(ROOT), "requirements"], env=env, capture_output=True).returncode
+                    self.assertEqual(status != 0, fails != "neither")
 
     def test_semgrep_runs_on_the_python_its_lock_was_compiled_for(self):
         text = (ROOT / ".github/workflows/security.yml").read_text()
