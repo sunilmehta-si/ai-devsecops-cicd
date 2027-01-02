@@ -29,6 +29,7 @@ service-account*.json
 .npmrc
 .pypirc
 .netrc
+.git-credentials
 secrets/
 *.secret
 *.secrets

@@ -86,6 +86,7 @@ PLAIN_URL = re.compile(r"https?://(?!.*[A-Za-z0-9]{20})[^@?]+")
 FORBIDDEN_FILES = [
     ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "id_rsa*", "id_ed25519*", "id_ecdsa*", "id_dsa*",
     "*.tfstate", "*.tfstate.*", "kubeconfig", "*.kubeconfig", "credentials.json", ".npmrc", ".pypirc", ".netrc",
+    ".git-credentials",
 ]
 FORBIDDEN_ALLOW = {".env.example"}
 

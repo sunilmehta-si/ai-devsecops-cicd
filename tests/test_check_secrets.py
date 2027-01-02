@@ -212,7 +212,7 @@ class ScanLineTests(unittest.TestCase):
 class FilenameTests(unittest.TestCase):
     def test_forbidden_names(self):
         for name in [".env", ".env.production", "deploy/tls.key", "ca.pem", "terraform.tfstate", "kubeconfig",
-                     "keys/id_ecdsa", "keys/id_dsa"]:
+                     "keys/id_ecdsa", "keys/id_dsa", "home/.git-credentials"]:
             with self.subTest(name=name):
                 self.assertTrue(cs.forbidden_name(name))
 
