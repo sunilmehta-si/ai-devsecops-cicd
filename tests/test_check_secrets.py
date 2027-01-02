@@ -63,6 +63,11 @@ class ScanLineTests(unittest.TestCase):
         self.assertEqual(cs.scan_line("app = " + "xapp-" + "1-A0123456789-" + "9876543210987-" + "ab12cd34" * 8), ["slack-token"])
         self.assertEqual(cs.scan_line("pip install xapp-framework-python"), [])
 
+    def test_detects_a_slack_legacy_workspace_token(self):
+        """The gateway redacts xoxo- with the other kinds of Slack token. Two numbers follow it; words do not make a token."""
+        self.assertEqual(cs.scan_line("bot = " + "xoxo-" + "523423234235-" + "253423534535-" + "ab12cd34" * 4), ["slack-token"])
+        self.assertEqual(cs.scan_line('<ul class="xoxo-blogroll-sidebar">'), [])
+
     def test_detects_every_kind_of_private_key_block(self):
         for kind in ("ENCRYPTED PRIVATE KEY", "PRIVATE KEY", "EC PRIVATE KEY", "PGP PRIVATE KEY BLOCK"):
             with self.subTest(kind=kind):

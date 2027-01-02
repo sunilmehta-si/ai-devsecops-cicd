@@ -32,7 +32,9 @@ RULES: list[tuple[str, re.Pattern[str]]] = [
     ("aws-access-key-id", re.compile(START + r"(AKIA|ASIA)[0-9A-Z]{16}" + END)),
     ("github-token", re.compile(START + r"gh[pousr]_[A-Za-z0-9]{36,}" + END)),
     ("github-fine-grained-token", re.compile(START + r"github_pat_[A-Za-z0-9_]{50,}" + END)),
-    ("slack-token", re.compile(START + r"(?:xox[abprs]-[A-Za-z0-9-]{10,}|xapp-[0-9]-[A-Za-z0-9]+-[0-9]+-[A-Za-z0-9]+)" + END)),
+    # Hugs and kisses are written xoxo- too, so that one needs the numbers that follow it in a token.
+    ("slack-token", re.compile(START + r"(?:xox[abprs]-[A-Za-z0-9-]{10,}|xoxo-[0-9]+-[0-9]+-[A-Za-z0-9-]+"
+                               r"|xapp-[0-9]-[A-Za-z0-9]+-[0-9]+-[A-Za-z0-9]+)" + END)),
     # Not \b at the end: the last character may be "-", and after a hyphen a quote or a space is no word boundary.
     ("google-api-key", re.compile(START + r"AIza[0-9A-Za-z_\-]{35}(?![0-9A-Za-z_\-])")),
     ("anthropic-api-key", re.compile(START + r"sk-ant-[A-Za-z0-9_\-]{20,}" + END)),
