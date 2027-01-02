@@ -13,11 +13,14 @@ CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x84\x86-\x9f]")
 # Characters a reader does not see but a model reads. Unicode tag characters (U+E0000-U+E007F) mirror ASCII, so
 # whole instructions can be hidden in them ("ASCII smuggling"); bidirectional overrides make text display in a
 # different order than it is read; zero-width spaces and soft hyphens split words that a filter would match, and so do
-# the format characters Unicode has given up (U+206A-U+206F) or keeps for annotations (U+FFF9-U+FFFB). Zero-width joiner and
+# the format characters Unicode has given up (U+206A-U+206F) or keeps for annotations (U+FFF9-U+FFFB). Marks of direction
+# and the combining grapheme joiner show nothing either, nor does what Unicode reserves for more such characters (U+2065,
+# U+FFF0-U+FFF8 and what follows the tag characters, up to U+E0FFF). Zero-width joiner and
 # non-joiner are kept: Indic and Persian scripts and emoji sequences need them. Variation selectors, below, are drawn no
 # more than these, and there are 256, one for each byte, so a run of them after any letter spells out a text. One is kept
 # right after a character, whose form it chooses in emoji and in Chinese and Japanese; every other one is removed.
-INVISIBLE_CHARS = re.compile("[\u00ad\u200b\u2060-\u2064\ufeff\u202a-\u202e\u2066-\u206f\ufff9-\ufffb\U000e0000-\U000e007f]")
+INVISIBLE_CHARS = re.compile("[\u00ad\u034f\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff\ufff0-\ufffb"
+                             "\U000e0000-\U000e00ff\U000e01f0-\U000e0fff]")
 VARIATION_SELECTORS = "\ufe00-\ufe0f\U000e0100-\U000e01ef"
 EXTRA_SELECTORS = re.compile(rf"(?<![^\s\u200c\u200d{VARIATION_SELECTORS}])[{VARIATION_SELECTORS}]")
 
@@ -31,7 +34,8 @@ OUTPUT_SECRETS = [
     re.compile(START + r"(?:AKIA|ASIA)[0-9A-Z]{16}" + END),
     re.compile(START + r"gh[pousr]_[A-Za-z0-9]{36,}" + END),
     re.compile(START + r"github_pat_[A-Za-z0-9_]{80,}" + END),  # GitHub fine-grained personal access token
-    re.compile(START + r"xox[abpors]-[A-Za-z0-9-]{10,}"),  # Slack bot, user and other workspace tokens
+    re.compile(START + r"xox[abprs]-[A-Za-z0-9-]{10,}"),  # Slack bot, user and other workspace tokens
+    re.compile(START + r"xoxo-[0-9]+-[0-9]+-[A-Za-z0-9-]+"),  # and a legacy one; xoxo- alone is also hugs and kisses
     re.compile(START + r"xapp-[0-9]-[A-Za-z0-9]+-[0-9]+-[A-Za-z0-9]+"),  # Slack app-level token
     re.compile(START + r"AIza[0-9A-Za-z_\-]{35}"),  # Google API key
     re.compile(START + r"hf_[A-Za-z0-9]{34,}" + END),  # Hugging Face access token
