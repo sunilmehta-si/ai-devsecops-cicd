@@ -123,6 +123,14 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(redact_output(f"SLACK_APP={secret}\n"), "SLACK_APP=[REDACTED]\n")
         self.assertEqual(redact_output("the xapp-framework-python package"), "the xapp-framework-python package")
 
+    def test_hugs_and_kisses_are_no_slack_token(self):
+        """A letter signed xoxo-Grandma-Betty lost its signature; in Slack's legacy token two numbers follow xoxo-."""
+        for text in ("Love, xoxo-Grandma-Betty", '<ul class="xoxo-blogroll-sidebar">'):
+            with self.subTest(text=text):
+                self.assertEqual(redact_output(text), text)
+        secret = "xoxo-" + "523423234235-" + "253423534535-" + "ab12cd34" * 4
+        self.assertEqual(redact_output(f"it is {secret}."), "it is [REDACTED].")
+
     def test_redacts_a_credential_between_underscores_or_after_an_escaped_character(self):
         """_ is a word character, so the key in Markdown's _key_ has no word boundary on either side, nor has one after
         the last digit of %3D or \\u003d, an equals sign in a URL and in JSON."""
