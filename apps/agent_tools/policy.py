@@ -10,6 +10,11 @@ from urllib.parse import urlparse
 # urlparse drops tabs, line breaks and what precedes the scheme, so with these the URL it judges is not the one opened.
 UNREAD_IN_URL = re.compile(r"^ |[\x00-\x1f\x7f]")
 
+# Names protected by how they start (.env.production, id_rsa_old) or end: private keys and key stores, and Terraform's state,
+# which has every password it set in plain text. In lower case. scripts/check_secrets.py forbids the same files in git.
+PROTECTED_STARTS = (".env", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519")
+PROTECTED_ENDS = (".kubeconfig", ".pem", ".key", ".p12", ".pfx", ".jks", ".tfstate")
+
 
 class PolicyDenied(PermissionError):
     """Raised when a tool call violates policy."""
@@ -60,7 +65,8 @@ class ToolPolicy:
         # ".git::$INDEX_ALLOCATION" name protected files too.
         blocked = {name.casefold() for name in self.blocked_names}
         names = [part.split(":", 1)[0].rstrip(". ").casefold() or part for part in resolved.parts]
-        if any(name in blocked or name.startswith(".env") or name.endswith(".kubeconfig") for name in names):
+        if any(name in blocked or name.startswith(PROTECTED_STARTS) or name.endswith(PROTECTED_ENDS) or ".tfstate." in name
+               for name in names):
             raise PolicyDenied("path targets a protected file")
         return str(resolved)
 

@@ -2,6 +2,7 @@ import unittest
 
 from apps.agent_tools.dispatcher import dispatch
 from apps.agent_tools.policy import PolicyDenied, ToolPolicy
+from scripts import check_secrets
 
 POLICY = ToolPolicy()
 
@@ -49,6 +50,20 @@ class PolicyTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(PolicyDenied):
                 POLICY.resolve_path(path)
         for path in ["docs/credentials.md", "docs/kubeconfig.md", "src/credentials.py", ".gitignore", ".github/workflows/ci.yml"]:
+            with self.subTest(path=path):
+                self.assertEqual(POLICY.resolve_path(path), f"/workspace/{path}")
+
+    def test_every_file_the_secret_scanner_forbids_is_blocked(self):
+        """What may not be committed because it holds a key or a login, an agent may not read either."""
+        for pattern in check_secrets.FORBIDDEN_FILES:
+            path = "deploy/" + pattern.replace("*", "x")
+            with self.subTest(path=path):
+                self.assertTrue(check_secrets.forbidden_name(path))
+                self.assertRaises(PolicyDenied, POLICY.resolve_path, path)
+        for path in ["certs/Server.KEY", "certs\\tls.pem", "tls.key.", "client.p12::$DATA", ".ssh-backup/id_rsa_old"]:
+            with self.subTest(path=path), self.assertRaises(PolicyDenied):
+                POLICY.resolve_path(path)
+        for path in ["src/key.py", "docs/pem.md", "app/keys.json", "infra/main.tf", "docs/monkey", "src/id_resolver.py"]:
             with self.subTest(path=path):
                 self.assertEqual(POLICY.resolve_path(path), f"/workspace/{path}")
 
