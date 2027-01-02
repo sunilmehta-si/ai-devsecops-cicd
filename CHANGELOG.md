@@ -142,6 +142,14 @@
 - `make requirements` fails when either lock cannot be compiled; the result of the first was lost.
 - A release tag that does not match the version stops the build with the reason in the log. The message went into the
   step's output file.
+- **Agent policy: private key files and Terraform state are refused too:** `*.pem`, `*.key`, `.p12`, `.pfx`, `.jks`,
+  `id_rsa_old` and the like, and `*.tfstate`, as the secret scanner forbids them in git. Public files of those names
+  (`ca.pem`, `id_rsa.pub`) are refused with them.
+- Gateway: marks of direction, and the characters Unicode reserves for more invisible ones, are removed from prompts. A
+  text could still be hidden in them.
+- Secret scanner: Slack's legacy `xoxo-` token is found. The gateway no longer takes `xoxo-Grandma-Betty` for one: two
+  numbers follow `xoxo-` in a token.
+- Secret scanner: `.git-credentials`, git's own password file, may not be committed.
 
 ### Added
 - The AI security corpus has 27 cases, up from 24.
